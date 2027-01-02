@@ -26,9 +26,9 @@ interface Athlete { id: string; name: string; group_id?: string; status: string;
 interface Group { id: string; name: string; marathonGoal?: string; testOnly?: boolean }
 
 export interface RosterPerson {
-  id: string; name: string; pack: 0 | 1 | 2; hasWatch: boolean;
+  id: string; name: string; pack: 0 | 1 | 2 | 3; hasWatch: boolean;
   /**
-   * Not in pace group 1–3 (no group, academy-only, a fourth group): never sent the club week
+   * In none of the club's packs (no group, academy-only): never sent the club week
    * (Ofer, 2026-12-01). Set by the weekly planner; drawn unchecked and disabled, counted
    * nowhere, and `recipientIds` never returns them. `pack` is only the avatar's colour then.
    */
@@ -42,7 +42,12 @@ export interface RosterPerson {
 
 const inPack = (p: RosterPerson, k: number) => p.pack === k && !p.outOfPack && !p.reviewGroup;
 
-/** The club as the send screen draws it: active members, each in pack 1..3 (fastest first). */
+/** The packs to draw: 1 to 3, and the fourth once somebody is in it. */
+const packsOf = (roster: RosterPerson[]) => (roster.some((p) => inPack(p, 3)) ? [0, 1, 2, 3] : [0, 1, 2]);
+/** A runner's pack in the tracking (`pack` is whose list they run). */
+const shownPack = (r: { pack: number; fourth?: true }) => (r.fourth ? 3 : r.pack);
+
+/** The club as the send screen draws it: active members, each in pack 1..4 (fastest first). */
 export function useRoster() {
   const { data: a } = useApi<{ athletes: Athlete[] }>(`/api/athletes?coach_id=${COACH_ID}`);
   const { data: g } = useApi<{ groups: Group[] }>(`/api/groups?coach_id=${COACH_ID}`);
@@ -151,7 +156,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
               <p className="mt-1 text-[15px] font-semibold text-ink-500">{t('all_runners')}</p>
               <div className="mt-3"><Stack people={withWatch} /></div>
               <div className="mt-4 flex border-t border-[#E5E5EB] pt-3.5">
-                {[0, 1, 2].map((k) => (
+                {packsOf(roster).map((k) => (
                   <div key={k} className="flex-1">
                     <p className="text-[22px] font-extrabold" style={{ color: GROUP_INK_HEX[k] }}><bdi dir="ltr">{withWatch.filter((p) => inPack(p, k)).length}</bdi></p>
                     <p className="text-xs font-bold text-ink-500">{t('pack', { n: k + 1 })}{paces[k] && <> · <bdi dir="ltr">{paces[k]}</bdi></>}</p>
@@ -186,7 +191,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
           <>
             <p className="px-1.5 text-13 font-bold text-ink-400">{t('pack_pick')}</p>
             <div className={cn(CARD, 'overflow-hidden')}>
-              {[0, 1, 2].map((k) => {
+              {packsOf(roster).map((k) => {
                 const members = roster.filter((p) => inPack(p, k));
                 const ready = members.filter((p) => p.hasWatch);
                 const on = v.packs.includes(k);
@@ -230,7 +235,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
                 })}
               </div>
             )}
-            {[...[0, 1, 2].map((k) => ({ title: t('pack', { n: k + 1 }), color: GROUP_INK_HEX[k] as string, list: shown.filter((p) => inPack(p, k)) })),
+            {[...packsOf(roster).map((k) => ({ title: t('pack', { n: k + 1 }), color: GROUP_INK_HEX[k] as string, list: shown.filter((p) => inPack(p, k)) })),
               ...[...new Set(shown.filter((p) => !p.outOfPack).flatMap((p) => p.reviewGroup ?? []))].map((name) => ({ title: name, color: GROUP_NEUTRAL_HEX, list: shown.filter((p) => p.reviewGroup === name && !p.outOfPack) })),
             ].map(({ title, color, list }) => {
               if (!list.length) return null;
@@ -326,8 +331,8 @@ export function WatchChoose({ roster, paces, session, busy, onSend }: {
 
 // ── Tracking ───────────────────────────────────────────────────────────────────────────
 
-export interface TrackRunner { athleteId: string; name: string; pack: 0 | 1 | 2; state: WatchState; error: string | null; at: string | null; reminder?: 'tonight' | string | null; unconfirmed?: true }
-export interface TrackAnswer { sentAt: string | null; runners: TrackRunner[]; noWatch: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2 }> }
+export interface TrackRunner { athleteId: string; name: string; pack: 0 | 1 | 2; fourth?: true; state: WatchState; error: string | null; at: string | null; reminder?: 'tonight' | string | null; unconfirmed?: true }
+export interface TrackAnswer { sentAt: string | null; runners: TrackRunner[]; noWatch: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2; fourth?: true }> }
 
 const clock = (iso: string | null) => (iso
   ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso))
@@ -399,7 +404,7 @@ export function WatchTrack({ data, onResend, busy }: { data: TrackAnswer; onRese
               <div key={r.athleteId} className="flex items-center gap-3 border-b border-[#EFEFF4] px-4 py-3 last:border-0">
                 <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#FDEBEB] text-[#E5383B]"><TriangleAlert className="h-5 w-5" /></span>
                 <span className="min-w-0 flex-1">
-                  <b className="block text-[15px] text-ink-900">{r.name} · {t('pack', { n: r.pack + 1 })}</b>
+                  <b className="block text-[15px] text-ink-900">{r.name} · {t('pack', { n: shownPack(r) + 1 })}</b>
                   <small className="block text-13 leading-snug text-ink-500">{reasonText(r.error)}</small>
                   {r.reminder && (
                     <span className="mt-1 inline-block rounded-lg bg-[#FFF4DB] px-2 py-0.5 text-xs font-bold text-[#C27803]">
@@ -425,10 +430,10 @@ export function WatchTrack({ data, onResend, busy }: { data: TrackAnswer; onRese
           {rows.length === 0 && <p className="px-4 py-4 text-center text-sm text-ink-400">{t('filter_empty')}</p>}
           {rows.map((r) => (
             <div key={r.athleteId} className="flex min-h-[58px] items-center gap-3 border-b border-[#EFEFF4] px-4 last:border-0">
-              <Avatar name={r.name} pack={r.pack} />
+              <Avatar name={r.name} pack={shownPack(r)} />
               <span className="min-w-0 flex-1">
                 <b className="block truncate text-base font-semibold text-ink-900">{r.name}</b>
-                <small className="block text-13 font-bold" style={{ color: GROUP_INK_HEX[r.pack] }}>{t('pack', { n: r.pack + 1 })}</small>
+                <small className="block text-13 font-bold" style={{ color: GROUP_INK_HEX[shownPack(r)] }}>{t('pack', { n: shownPack(r) + 1 })}</small>
               </span>
               {r.state === 'ok' && r.at && <span className="text-xs text-ink-400"><bdi dir="ltr">{clock(r.at)}</bdi></span>}
               <span className={cn('whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold', isUnconfirmed(r) ? STATE_TAG.queued : STATE_TAG[r.state])}>{t(isUnconfirmed(r) ? 'tag_unconfirmed' : `tag_${r.state}`)}</span>

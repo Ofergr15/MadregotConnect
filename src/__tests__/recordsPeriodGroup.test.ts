@@ -13,9 +13,10 @@ describe('records board — group + month', () => {
     expect(israelMonthRange(new Date('2026-11-30T22:30:00Z'))).toEqual({ start: '2026-12-01', endExclusive: '2027-01-01', end: '2026-12-31', daysLeft: 30 });
     expect(israelMonthRange(new Date('2026-02-10T10:00:00Z'))).toEqual({ start: '2026-02-01', endExclusive: '2026-03-01', end: '2026-02-28', daysLeft: 18 });
   });
-  it('parses group 1-3 only, period week|month only', () => {
+  it('parses group 1-4 only, period week|month only', () => {
     expect(parseBoardGroup('2')).toBe(2);
-    for (const bad of [null, '', '0', '4', 'x', '1.5']) expect(parseBoardGroup(bad)).toBeNull();
+    expect(parseBoardGroup('4')).toBe(4);
+    for (const bad of [null, '', '0', '5', 'x', '1.5']) expect(parseBoardGroup(bad)).toBeNull();
     expect(parseBoardPeriod('month')).toBe('month');
     expect(parseBoardPeriod('year')).toBe('week');
     expect(parseBoardPeriod(null)).toBe('week');

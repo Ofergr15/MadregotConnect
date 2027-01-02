@@ -35,6 +35,8 @@ export interface PlanRunner {
   athleteId: string;
   name: string;
   pack: 0 | 1 | 2;
+  /** Whose `pack` is 2 and who is in the fourth pack: it runs pack 3's list, and the installed apps know three. */
+  fourth?: true;
   /** Sunday → Saturday. */
   days: DayCell[];
   state: RunnerWeekState;
@@ -65,11 +67,11 @@ export interface PlanRunner {
 export interface PlanWatchStatus {
   runners: PlanRunner[];
   /** Active runners with nothing to receive a workout on. Not somebody waiting for approval, nor one with no club week. */
-  noWatch: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2 }>;
+  noWatch: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2; fourth?: true }>;
   /** The club's send would take them, Garmin is connected, and this week was never sent to them (they joined after it). */
-  notSent: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2 }>;
+  notSent: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2; fourth?: true }>;
   /** Marked "monitoring only" (lib/watch/monitor-only.ts), and this week is not on their watch: on purpose, so in no other list. Absent: nobody. */
-  monitorOnly?: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2 }>;
+  monitorOnly?: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2; fourth?: true }>;
   /** The first pack's days; each runner is judged by their own pack's. */
   planDays: number[];
   /** Something of the plan reached a watch (the test of lib/watch/delivered). */
@@ -194,7 +196,7 @@ async function knownMissing(db: ReturnType<typeof createServerClient>, readStore
 /** Throws when anything it counts by could not be read: "not read" is not "nobody". */
 export async function planWatchStatus(planId: string, weekStart: string): Promise<PlanWatchStatus> {
   const db = createServerClient();
-  const [{ data: plan, error: planError }, rows, { data: members, error: membersError }, { keyOf, clubPackOf }] = await Promise.all([
+  const [{ data: plan, error: planError }, rows, { data: members, error: membersError }, { keyOf, clubPackOf, isFourth }] = await Promise.all([
     db.from('weekly_plans').select('id, status, week_start_date, parsed_workouts, athlete_id').eq('id', planId).maybeSingle(),
     fetchAllRows<Row>((from, to) => db.from('workout_deliveries')
       .select('athlete_id, plan_id, workout_key, workout_date, status, garmin_workout_id, provider, device_confirmed_at, superseded_at, error_message, created_at')
@@ -211,12 +213,12 @@ export async function planWatchStatus(planId: string, weekStart: string): Promis
   const now = Date.now();
   const keys = rows.some(onEarlierAccount) && (await changeOn(db)) ? planKeys(plan) : undefined;
   const all = (members || []) as Array<{ id: string; name: string | null; garmin_auth?: unknown; group_id?: string | null }>;
-  const pack = (gid?: string | null) => PACK[keyOf(gid)] ?? 1;
+  const packFields = (gid?: string | null) => ({ pack: PACK[keyOf(gid)] ?? 1, ...(isFourth(gid) ? { fourth: true as const } : {}) });
   const apple = await appleCandidates(db, all.map((a) => ({ id: a.id, name: a.name || '', garmin_auth: a.garmin_auth })) as never, { orThrow: true });
   const byId = new Map(all.map((a) => [a.id, a]));
   // Who left the club keeps their rows, and is nobody the coach waits for.
   const ids = [...new Set(rows.map((r) => r.athlete_id))].filter((id) => byId.has(id));
-  const named = (list: typeof all) => list.map((a) => ({ athleteId: a.id, name: a.name || '', pack: pack(a.group_id) }))
+  const named = (list: typeof all) => list.map((a) => ({ athleteId: a.id, name: a.name || '', ...packFields(a.group_id) }))
     .sort((a, b) => a.pack - b.pack || a.name.localeCompare(b.name));
   // Never sent to: only for the club's week, and only people its send takes.
   const seen = new Set(ids);
@@ -240,7 +242,7 @@ export async function planWatchStatus(planId: string, weekStart: string): Promis
   const noteCounts = (id: string) => (day: number) => !club || (!!record && !choseNot(record.week, id, day));
   const split = plan ? await splitGivenPlans(db, [plan as GivenPlanRow]) : null;
   const runners = await knownMissing(db, readStore, ids.map((id) => ({
-      athleteId: id, name: byId.get(id)?.name || '', pack: pack(byId.get(id)?.group_id),
+      athleteId: id, name: byId.get(id)?.name || '', ...packFields(byId.get(id)?.group_id),
       ...runnerWeek(rows.filter((r) => r.athlete_id === id), weekStart, days.of(keyOf(byId.get(id)?.group_id)), keys, today, now, { open, due: sessions(keyOf(byId.get(id)?.group_id)), noteCounts: noteCounts(id) }),
     })).filter((r) => !notTheirs(r) && !easyLeft(r)).sort((a, b) => a.pack - b.pack || a.name.localeCompare(b.name)), weekStart, club, noClubWeek);
   // What arrived before the mark is told as it is; what did not is nothing to send again.

@@ -161,9 +161,11 @@ export async function GET(request: Request) {
       };
     });
 
-    const maxV = Math.max(...raw.map((s) => s.volumeKmPerMember), 0.0001);
-    const maxA = Math.max(...raw.map((s) => s.attendancePerMember), 0.0001);
-    const squads = raw
+    // A pack where nobody ran and nobody came has nothing to rank: it is left out, not last with zeros.
+    const played = raw.filter((s) => s.volumeKmPerMember > 0 || s.attendancePerMember > 0 || s.consistencyPct > 0);
+    const maxV = Math.max(...played.map((s) => s.volumeKmPerMember), 0.0001);
+    const maxA = Math.max(...played.map((s) => s.attendancePerMember), 0.0001);
+    const squads = played
       .map((s) => ({
         ...s,
         score: Math.round(

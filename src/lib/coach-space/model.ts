@@ -36,8 +36,8 @@ export interface VolumeRow {
   peakKm: number;
 }
 
-export type PackKey = 'A' | 'B' | 'C' | null;
-const PACK_KEYS: PackKey[] = ['A', 'B', 'C'];
+export type PackKey = 'A' | 'B' | 'C' | 'D' | null;
+const PACK_KEYS: PackKey[] = ['A', 'B', 'C', 'D'];
 
 /** "SUB 2:30" / "Group A" / "Group 1" → A; anything else → null. */
 export function packOf(groupName: string | null | undefined): PackKey {
@@ -45,7 +45,7 @@ export function packOf(groupName: string | null | undefined): PackKey {
   return i >= 0 ? PACK_KEYS[i] : null;
 }
 
-export const PACK_TITLE: Record<Exclude<PackKey, null>, string> = { A: 'A · 2:30', B: 'B · 2:35', C: 'C · 2:45' };
+export const PACK_TITLE: Record<Exclude<PackKey, null>, string> = { A: 'A · 2:30', B: 'B · 2:35', C: 'C · 2:45', D: 'D · 2:50' };
 
 /** "A · 2:30" — the mockup's short pack label. */
 export function packLabel(groupName: string | null | undefined): string | null {
@@ -85,7 +85,7 @@ export function kmByPack(rows: VolumeRow[]): Array<{ pack: Exclude<PackKey, null
 /** km per pack per week (the insights chart), in the volume axis order. */
 export function packSeries(rows: VolumeRow[], weeks: number): Record<Exclude<PackKey, null>, number[]> {
   const blank = () => Array.from({ length: weeks }, () => 0);
-  const out = { A: blank(), B: blank(), C: blank() };
+  const out = { A: blank(), B: blank(), C: blank(), D: blank() };
   for (const r of rows) {
     const k = packOf(r.squad);
     if (!k) continue;
@@ -105,7 +105,7 @@ export function notRunThisWeek(people: CoachPerson[], rows: VolumeRow[]): Array<
     });
 }
 
-export type RunnerFilter = 'all' | 'A' | 'B' | 'C' | 'notRun' | 'pain' | 'noWatch';
+export type RunnerFilter = 'all' | 'A' | 'B' | 'C' | 'D' | 'notRun' | 'pain' | 'noWatch';
 
 export interface RunnerRow {
   person: CoachPerson;
@@ -139,7 +139,7 @@ export function runnerRows(people: CoachPerson[], rows: VolumeRow[], painIds: Se
 export function matchesFilter(r: RunnerRow, f: RunnerFilter): boolean {
   switch (f) {
     case 'all': return true;
-    case 'A': case 'B': case 'C': return r.pack === f;
+    case 'A': case 'B': case 'C': case 'D': return r.pack === f;
     case 'notRun': return !r.ranThisWeek;
     case 'pain': return r.pain;
     case 'noWatch': return r.noWatch;
@@ -147,7 +147,7 @@ export function matchesFilter(r: RunnerRow, f: RunnerFilter): boolean {
 }
 
 export function filterCounts(rows: RunnerRow[]): Record<RunnerFilter, number> {
-  const keys: RunnerFilter[] = ['all', 'A', 'B', 'C', 'notRun', 'pain', 'noWatch'];
+  const keys: RunnerFilter[] = ['all', 'A', 'B', 'C', 'D', 'notRun', 'pain', 'noWatch'];
   return Object.fromEntries(keys.map((k) => [k, rows.filter((r) => matchesFilter(r, k)).length])) as Record<RunnerFilter, number>;
 }
 

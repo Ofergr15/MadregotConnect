@@ -58,7 +58,7 @@ export async function leadsPack(db: Db, packId: string, athleteId: string): Prom
 /** Pack 1, 2 or 3 of the club; null for any other group: one of under-21s only, the review group, one with no number. */
 export async function welcomePack(db: Db, packId: string): Promise<WelcomePack | null> {
   const pack = await loadPack(db, packId);
-  if (!pack || pack.groupIndex < 1 || pack.groupIndex > 3) return null;
+  if (!pack || pack.groupIndex < 1 || pack.groupIndex > 4) return null;
   const [youth, testOnly] = await Promise.all([youthGroupIds(db), testOnlyGroupIds(db, { orThrow: true })]);
   if (!youth) throw new Error('the under-21 groups were not read');
   if (testOnly.has(packId)) return null;

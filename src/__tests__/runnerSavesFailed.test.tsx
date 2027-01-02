@@ -13,7 +13,7 @@ const h = vi.hoisted(() => {
   return {
     write: 'refuse' as 'refuse' | 'throw' | 'ok', writes: 0,
     data: {
-      '/api/attendance/lineup': { homeIndex: 0, mine: null, total: 0, packs: [pack, pack, pack] },
+      '/api/attendance/lineup': { homeIndex: 0, mine: null, total: 0, packs: [0, 1, 2].map((index) => ({ ...pack, index })) },
       '/api/surveys/s1': { survey: { options_he: ['כן', 'לא'], closes_at: null }, myResponse: null, results: null },
       '/api/runs/meetups': { today: '2026-12-24', meetups: [{
         id: 'm1', host: person, date: day, startTime: '06:00', location: 'Park', lat: null, lng: null, kind: null, plannedPace: null,

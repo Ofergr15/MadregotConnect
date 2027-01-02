@@ -24,6 +24,7 @@
 }
 ```
 
+- `pack4` (the club's fourth pack) is a column, in `groups` and in `days`, only when somebody is in it.
 - Km of groups, columns, days and the total are whole and add up: total = both groups + `unplacedKm` (members with no pack; say it only above 0).
 - An academy member counts in the academy only, also with a pack. No track chosen = `teams`.
 - `days` holds every day of the period, oldest first, the coming ones with 0.

@@ -79,8 +79,8 @@ export async function GET(request: Request) {
     // The caller's own pack, so the card can put their lane first before they answer.
     const gname = (home.data as { name?: string | null } | null)?.name;
     const homeIndex = gname ? resolveGroup(gname).index : -1;
-    if (!everyone) return NextResponse.json({ ...buildLineup(rows, me), homeIndex });
-    return NextResponse.json({ ...buildLineup(rows, me, Infinity), withoutPack: comingWithoutPack(rows, me), homeIndex });
+    if (!everyone) return NextResponse.json({ ...buildLineup(rows, me, undefined, homeIndex), homeIndex });
+    return NextResponse.json({ ...buildLineup(rows, me, Infinity, homeIndex), withoutPack: comingWithoutPack(rows, me), homeIndex });
   } catch (err: unknown) {
     // The real error goes to the log; the body is fixed (a PostgrestError's text can name rows).
     console.error('[attendance/lineup]', errorCode(err));

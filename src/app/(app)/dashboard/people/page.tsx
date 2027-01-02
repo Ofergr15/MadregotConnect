@@ -65,7 +65,7 @@ function PeopleWall() {
   const t = useTranslations('people');
   const { data, isLoading, mutate } = useApi<PeopleResponse>('/api/admin/people');
   const { data: groupsData } = useApi<{ groups?: PackGroup[] }>('/api/groups');
-  const groups = useMemo(() => groupsData?.groups ?? [], [groupsData]);
+  const groups = useMemo(() => (groupsData?.groups ?? []).filter((g) => !g.testOnly), [groupsData]);
   const [packForId, setPackForId] = useState<string | null>(null);
   const packMove = usePackMove(() => { void mutate(); });
   const [area, setArea] = useState('all');

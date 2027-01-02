@@ -41,7 +41,7 @@ import './quality-session.css';
 // the day is that day, and a run not finished by then isn't there yet.
 
 const REFRESH_MS = 60_000;
-const COLOR: Record<0 | Pack, string> = { 0: '#8E8E93', 1: GROUP_HEX[0], 2: GROUP_HEX[1], 3: GROUP_HEX[2] };
+const COLOR: Record<0 | Pack, string> = { 0: '#8E8E93', 1: GROUP_HEX[0], 2: GROUP_HEX[1], 3: GROUP_HEX[2], 4: GROUP_HEX[3] };
 /** What is written on it. */
 const onColor = (p: 0 | Pack) => (p ? GROUP_ON_HEX[p - 1] : '#ffffff');
 const ltr = (c: React.ReactNode) => <bdi dir="ltr">{c}</bdi>;
@@ -156,12 +156,12 @@ export default function QualitySessionPage() {
 
   const packs = useMemo(() => {
     if (!sess) return [] as Array<0 | Pack>;
-    const ps: Array<0 | Pack> = [1, 2, 3];
+    const ps: Array<0 | Pack> = packRuns(sess, 4, nowMin).length ? [1, 2, 3, 4] : [1, 2, 3];
     return packRuns(sess, 0, nowMin).length ? [...ps, 0 as const] : ps;
   }, [sess, nowMin]);
   const byPack = useMemo(() => {
     const out: Partial<Record<0 | Pack, Seen[]>> = {};
-    if (sess) for (const p of [0, 1, 2, 3] as Array<0 | Pack>) out[p] = runnersOf(packRuns(sess, p, nowMin)).map(r => see(r, p ? sess.plan[p] : undefined));
+    if (sess) for (const p of [0, 1, 2, 3, 4] as Array<0 | Pack>) out[p] = runnersOf(packRuns(sess, p, nowMin)).map(r => see(r, p ? sess.plan[p] : undefined));
     return out;
   }, [sess, nowMin]);
   const seen = useMemo(() => byPack[pack] || [], [byPack, pack]);
@@ -172,7 +172,7 @@ export default function QualitySessionPage() {
 
   // Every pack with runners, its runners longest first, and who is on its card: the one
   // picked on this screen, else the longest run of the morning.
-  const packChoices = useMemo<PackChoice[]>(() => ([1, 2, 3] as Pack[]).flatMap(p => {
+  const packChoices = useMemo<PackChoice[]>(() => ([1, 2, 3, 4] as Pack[]).flatMap(p => {
     const list = (byPack[p] || []).slice().sort((a, b) => suggestOrder(a.runner, b.runner));
     if (!list.length) return [];
     const runners = list.map(s => ({ id: s.runner.run.id, name: s.runner.run.name, km: s.runner.run.dist / 1000, paceSec: s.runner.run.pace || null }));

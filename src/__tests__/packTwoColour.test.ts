@@ -55,7 +55,7 @@ describe('pack 2 is yellow, from one place', () => {
   });
 
   it('the tailwind twins are the same colours', () => {
-    expect(read('tailwind.config.ts')).toContain(`pack: { 2: '${GROUP_HEX[1]}', '2-ink': '${GROUP_INK_HEX[1]}' }`);
+    expect(read('tailwind.config.ts')).toContain(`pack: { 2: '${GROUP_HEX[1]}', '2-ink': '${GROUP_INK_HEX[1]}'`);
   });
 
   it('no blue of pack 2 is left outside the source', () => {

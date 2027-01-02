@@ -71,9 +71,14 @@ const median = (xs: number[]) => { if (!xs.length) return null; const s = [...xs
 /** The pack a member trains with: "דבוקה 1–3" for the club, the band for a trainee. */
 export function packOf(a: Pick<NAthlete, 'isAcademy' | 'bandNumber' | 'groupName'>): string {
   if (a.isAcademy) return a.bandNumber ? `דבוקה ${a.bandNumber}` : ACADEMY_PACK;
-  return resolveGroup(a.groupName).index >= 0 ? memberPackName(a.groupName) : 'בלי דבוקה';
+  const { index } = resolveGroup(a.groupName);
+  return index === 3 ? FOURTH_PACK : index >= 0 ? memberPackName(a.groupName) : 'בלי דבוקה';
 }
-export const CLUB_PACKS = ['דבוקה 1', 'דבוקה 2', 'דבוקה 3', 'בלי דבוקה'] as const;
+/** The club's fourth pack. Not "דבוקה 4", which is an academy level here. */
+export const FOURTH_PACK = 'דבוקה 4 במועדון';
+export const CLUB_PACKS = ['דבוקה 1', 'דבוקה 2', 'דבוקה 3', FOURTH_PACK, 'בלי דבוקה'] as const;
+/** The packs to show: the fourth only when somebody is in it. */
+export const packsShown = (inFourth: boolean) => CLUB_PACKS.filter((p) => inFourth || p !== FOURTH_PACK);
 /** The academy's row beside the club packs (a data key; the screen shows its own label). */
 export const ACADEMY_PACK = 'אקדמיה';
 
@@ -179,7 +184,8 @@ export function computeClubNumbers(x: NInput) {
   // ── growth (from launch)
   const ranIn = (a: NAthlete, w: string) => countIn(a.id, w, addDays(w, 6)) > 0;
   const activeByWeek = weeks.map((w) => people.filter((a) => a.status === 'active' && createdOn(a) <= addDays(w, 6) && ranIn(a, w)).length);
-  const packsByWeek = Object.fromEntries(CLUB_PACKS.map((p) => [p, weeks.map((w) => active.filter((a) => !a.isAcademy && packOf(a) === p && createdOn(a) <= addDays(w, 6)).length)]));
+  const clubPacks = packsShown(active.some((a) => packOf(a) === FOURTH_PACK));
+  const packsByWeek = Object.fromEntries(clubPacks.map((p) => [p, weeks.map((w) => active.filter((a) => !a.isAcademy && packOf(a) === p && createdOn(a) <= addDays(w, 6)).length)]));
   const perRunner = (ids: NAthlete[]) => fullWeeks.map((w) => {
     const inApp = ids.filter((a) => createdOn(a) <= addDays(w, 6));
     return inApp.length ? r1(weekKm(w, inApp) / inApp.length) : null;
@@ -191,7 +197,7 @@ export function computeClubNumbers(x: NInput) {
   const yearRuns = runs.filter((r) => r.date >= yearStart);
   const packMonthKm: Record<string, number[]> = {};
   const pace: Record<string, Array<number | null>> = {};
-  for (const p of [...CLUB_PACKS, ACADEMY_PACK]) {
+  for (const p of [...clubPacks, ACADEMY_PACK]) {
     const inPack = (id: string) => { const a = byId.get(id)!; return p === ACADEMY_PACK ? a.isAcademy : !a.isAcademy && packOf(a) === p; };
     packMonthKm[p] = months.map((m) => Math.round(yearRuns.filter((r) => Number(r.date.slice(5, 7)) === m && inPack(r.athleteId)).reduce((s, r) => s + r.km, 0)));
     pace[p] = months.map((m) => {
@@ -201,7 +207,7 @@ export function computeClubNumbers(x: NInput) {
     });
   }
   const since4m = addDays(today, -120);
-  const shareRows = [...CLUB_PACKS, ACADEMY_PACK].map((p) => {
+  const shareRows = [...clubPacks, ACADEMY_PACK].map((p) => {
     const ids = members.filter((a) => (p === ACADEMY_PACK ? a.isAcademy : !a.isAcademy && packOf(a) === p));
     return { pack: p, runners: ids.length, km: Math.round(ids.reduce((s, a) => s + kmIn(a.id, since4m, today), 0)) };
   }).filter((r) => r.runners > 0);
@@ -279,7 +285,7 @@ export function computeClubNumbers(x: NInput) {
       weeklyKm: weeklyKm.map((w) => w.km),
       perRunnerClub: perRunner(active.filter((a) => !a.isAcademy)), perRunnerAcademy: perRunner(trainees),
     },
-    packs: { months, packMonthKm, pace, share: shareRows, sizeNow: Object.fromEntries(CLUB_PACKS.map((p) => [p, packsByWeek[p].at(-1) ?? 0])), sizeAtLaunch: Object.fromEntries(CLUB_PACKS.map((p) => [p, packsByWeek[p][0] ?? 0])) },
+    packs: { months, packMonthKm, pace, share: shareRows, sizeNow: Object.fromEntries(clubPacks.map((p) => [p, packsByWeek[p].at(-1) ?? 0])), sizeAtLaunch: Object.fromEntries(clubPacks.map((p) => [p, packsByWeek[p][0] ?? 0])) },
     academy: { trainees: traineeRows, traineesByWeek, funnel, bands, coaches, monthKm: packMonthKm[ACADEMY_PACK] },
     insights: { hours, dow, dist, treadmill, longRuns, months, ages, gender, runs: yearRuns.length, teamDays: teamWeekdays, teamOffsets: teamDays,
       ...(x.ageGroups ? { ageCounts: ageCountsOf(members.map((a) => a.birthDate), today) } : {}) },

@@ -19,18 +19,20 @@ export interface PackGroup {
   id: string;
   name: string;
   marathonGoal?: string | null;
+  /** The App Review group: no pack, and nobody is moved into it. */
+  testOnly?: boolean;
 }
 
 /** "18.10" — the day a Saturday change lands. */
 export const dayMonth = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}`;
 
-/** The pack's number (1–3) by the same name rule the rest of the app uses; 0 = not a pack. */
+/** The pack's number (1–4) by the same name rule the rest of the app uses; 0 = not a pack. */
 export const laneOf = (name: string | null | undefined) => resolveGroup(name).index + 1;
 
-/** The three packs in order ❶❷❸, then anything the name rule doesn't know. */
+/** The packs in order ❶❷❸❹, then anything the name rule doesn't know. */
 export function orderedPacks(groups: PackGroup[]): PackGroup[] {
   const rank = (g: PackGroup) => laneOf(g.name) || 99;
-  return [...groups].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  return groups.filter((g) => !g.testOnly).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
 /** The round pack number, in the pack's own chip colours. */
