@@ -1221,6 +1221,10 @@ academy tracks and sends its `inviteToken`, and only a card that is `existing` o
 redirect to it. A Strava sign-in nobody in the club matches writes **no row and opens no session** any more: it goes to the form. `/welcome` without a link the
 club knows goes to `/?signin=1`. The logo has one place: centred, 44px, under the photo (`door.tsx`). Pinned by `src/__tests__/oneSignupForm.test.tsx`.
 
+Recorded change, **2027-01-02** (Ofer's ask): `/api/admin/registrations/to-academy` lets a request for the club straight into the academy, with a coach and an
+academy pack and **no club pack** (`lib/academy/from-request.ts`). For an approver who also manages the academy; the GET gives them the coaches' names and the packs. The screen is the iPhone app's only (Ofer, same day: the website gets no new screens).
+The card goes through `acceptAction`, the one acceptance. Contract `docs/native-contracts/request-to-academy.md`, pinned by `src/__tests__/requestToAcademy.test.ts`.
+
 Recorded exposure change, **2027-01-02**: `GET /api/setup` gives the caller alone, from the session, what their own sign-up form said:
 `young` (yes/no, under 21) and, while the account has no birth date, `birthDateAsked` from their approved club request or their academy form (`askedBirthDate`), never while viewing as somebody. The server
 never copies the date to the account: they see it filled in on the details step and save it. Pinned by `src/__tests__/approvedAppLink.test.ts`.
