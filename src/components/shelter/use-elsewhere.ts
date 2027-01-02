@@ -18,6 +18,9 @@ export function useElsewhere(at: Spot | null, key: string | undefined, language:
   }, [at, key, language]);
   return useMemo(() => {
     if (!at || !key) return [];
-    return found && metres(found.from, at) < ASK_AGAIN_M ? nearestPlaces(at, found.places) : null;
+    if (!found) return null;
+    // On the way to one it stays in view while Google is asked again.
+    const far = metres(found.from, at);
+    return far < ASK_AGAIN_M || (found.places.length > 0 && far < 2000) ? nearestPlaces(at, found.places) : null;
   }, [at, key, found]);
 }
