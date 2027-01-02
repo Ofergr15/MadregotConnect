@@ -39,6 +39,8 @@ vi.mock('@/lib/supabase/server', () => ({
         lt: () => chain,
         neq: () => chain,
         or: () => chain,
+        order: () => chain,
+        range: () => chain,
         in: (_col: string, values: unknown[]) => { ids = values; return chain; },
         update: (p: Record<string, unknown>) => { op = 'update'; patch = p; return chain; },
         delete: () => { op = 'delete'; return chain; },

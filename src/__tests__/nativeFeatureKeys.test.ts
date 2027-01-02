@@ -471,6 +471,7 @@ const NATIVE_KEYS = [
   "native_club_second_workout",
   "native_day_session_second",
   "native_prep_week_dates",
+  "native_next_race",
   "native_opening_film",
   "native_today_screen",
   "native_profile_one_page",

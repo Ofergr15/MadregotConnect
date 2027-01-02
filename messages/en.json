@@ -10403,7 +10403,7 @@
         },
         {
           "title": "Service providers",
-          "body": "Some of the work is done by providers that process data for us, only to provide the service: hosting and database (Vercel, Supabase), email (Resend), chat (Stream), notifications (Apple), Garmin and Strava (only if you connect them), AI services (Anthropic, OpenAI) that read training plan files and answer in the chat about your runs, Google Drive for the club's photo albums, and Open-Meteo for the weather during a run, by its start point and time, with no name. Practice videos play from Google Drive, and the pictures and videos of strength exercises come from YouTube, straight to your device. The app's crash and performance reports go to Sentry, linked only to your account id, with no name, email, screenshots or content. The website uses PostHog for usage analytics, including recordings of website sessions with typed text masked, and Vercel Speed Insights. The iOS app sends usage analytics (screens opened, key actions, and the error type of a crash) to the same PostHog project, linked to your account, with no advertising id and no tracking across other companies; you can turn it off in Settings → Privacy and sharing → \"Share usage data\"."
+          "body": "Some of the work is done by providers that process data for us, only to provide the service: hosting and database (Vercel, Supabase), email (Resend), chat (Stream), notifications (Apple), Garmin and Strava (only if you connect them), AI services (Anthropic, OpenAI) that read training plan files and answer in the chat about your runs, Google Drive for the club's photo albums, and Open-Meteo for the weather during a run, by its start point and time, with no name. Practice videos play from Google Drive, and the pictures and videos of strength exercises come from YouTube, straight to your device. The app's crash and performance reports go to Sentry, linked only to your account id, with no name, email, screenshots or content. The app can check with Google's Firebase Remote Config which screens are open in each version, so that a screen with a fault can be closed quickly. For this Google receives a random installation id, country, language, time zone, the iOS and app versions and the type of user (member, version tester or manager), and your IP address reaches it as with any internet request. No name, email, phone number, runs or location are sent. The website uses PostHog for usage analytics, including recordings of website sessions with typed text masked, and Vercel Speed Insights. The iOS app sends usage analytics (screens opened, key actions, and the error type of a crash) to the same PostHog project, linked to your account, with no advertising id and no tracking across other companies; you can turn it off in Settings → Privacy and sharing → \"Share usage data\"."
         },
         {
           "title": "Retention and deletion",
@@ -13964,7 +13964,9 @@
     "enterAs": "Sign in as <bdi>{who}</bdi>",
     "otherAccount": "Sign in with another account",
     "stay": "Continue as <bdi>{name}</bdi>",
-    "stayNoName": "Continue to the app"
+    "stayNoName": "Continue to the app",
+    "signupNote": "No need to sign up again. Go on to Madregot, or fill the form for somebody else.",
+    "signupForm": "Fill the sign-up form"
   },
   "emailCodeSheet": {
     "missingEmail": "The email is missing",
@@ -16267,16 +16269,18 @@
     "close": "Close"
   },
   "u21ContactStaff": {
-    "title": "U21: details left",
-    "what": "Call, and mark it here. No mark opens an account. A request is kept until it is erased.",
+    "title": "UNDER 21: requests",
+    "what": "Call, and mark it here. Whoever is approved here is approved and handled by hand for now: no account, no way into the app, and no message is sent to them. A request is kept until it is erased.",
     "status": {
       "open": "Waiting for a call",
       "contacted": "Contacted",
+      "joined": "Approved",
       "not_relevant": "Not relevant"
     },
     "mark": {
       "open": "Open again",
       "contacted": "Contacted",
+      "joined": "Approve",
       "not_relevant": "Not relevant"
     },
     "phase": {
@@ -16299,7 +16303,12 @@
     "more": "The first 500 requests are shown. There are more.",
     "markFailed": "The mark was not saved. You can try again.",
     "eraseFailed": "The request was not erased. You can try again.",
-    "alreadyOpen": "The same details are already waiting in another request."
+    "alreadyOpen": "The same details are already waiting in another request.",
+    "waitingTitle": "UNDER 21 · {count}",
+    "allOfThem": "All requests",
+    "joinedNoApp": "Approved · handled by hand, no app for now",
+    "noBirthDate": "No birth date",
+    "noPhone": "Not given"
   },
   "signupFlow": {
     "title": "Join Madregot",
@@ -16443,11 +16452,11 @@
     "end": {
       "new": {
         "title": "We got your request",
-        "line": "Now it waits for a manager to approve it. After that you'll get an email, and you sign in from it. Your address:"
+        "line": "Your address:"
       },
       "pending": {
         "title": "We already have your request",
-        "line": "It is waiting for a manager to approve it. After that you'll get an email, and you sign in from it. Your address:"
+        "line": "Your address:"
       },
       "member": {
         "title": "You already have an account",
@@ -16468,7 +16477,80 @@
     },
     "noAccount": "We found no account for this sign-in. Already a member? Sign in with your email.",
     "writeUs": "Write to us on WhatsApp",
-    "addressAsk": "Hi, I would like to change the email address of my academy account"
+    "addressAsk": "Hi, I would like to change the email address of my academy account",
+    "after": {
+      "waitTitle": "Waiting for a manager's approval",
+      "waitLine": "Nothing to do for now",
+      "mailTitle": "The approval email arrives",
+      "mail": {
+        "iphone": "In it, tap “להתקנה באייפון” (install on iPhone)",
+        "android": "In it, tap “לכניסה לאתר באנדרואיד” (Android) and sign in with a code",
+        "computer": "It has one button for iPhone and one for Android. Open it on your phone",
+        "site": "Tap the button in it and sign in to the website with a code",
+        "iphoneIcon": "In it, tap “להתקנה באייפון” (install on iPhone)",
+        "installed": "Then open Madregot from the icon already on your home screen"
+      },
+      "lastTitle": {
+        "iphone": "Sign in with a code",
+        "android": "Add to the home screen",
+        "computer": "Sign in with a code",
+        "site": "Add to the home screen",
+        "iphoneIcon": "Sign in with a code",
+        "installed": "Sign in with a code"
+      },
+      "last": {
+        "iphone": "Open Madregot, type your email and get a code",
+        "android": "Nothing to download from a store, the website opens like an app",
+        "computer": "The code goes to the email you signed up with",
+        "site": "The website opens from the icon, like an app",
+        "iphoneIcon": "There will be two icons on your home screen. Use the new app",
+        "installed": "Type the email you signed up with and get a code. No need to install again"
+      },
+      "open": "How does it look? A guide with pictures",
+      "back": "Back",
+      "whichPhone": "Which phone do you have",
+      "iphone": "iPhone",
+      "android": "Android",
+      "guideTitle": {
+        "iphone": "Getting in on iPhone",
+        "android": "Getting in on Android",
+        "site": "Getting in to Madregot",
+        "installed": "Getting in from your icon"
+      },
+      "guideWhen": "Start only once the approval email has arrived.",
+      "guide": {
+        "mail": {
+          "iphone": "In the email, tap “להתקנה באייפון”",
+          "android": "In the email, tap “לכניסה לאתר באנדרואיד”",
+          "site": "Tap the button in the email",
+          "installed": "Open Madregot from the icon on your home screen"
+        },
+        "spam": "No email? Check the spam folder too.",
+        "installTitle": "Install the app",
+        "installFirst": "The first tap downloads TestFlight, a free app by Apple.",
+        "installAgain": "Go back to the email and tap the same button again. Now Madregot is installed.",
+        "codeTitle": "Sign in with a code",
+        "codeApp": "Open Madregot, type the email you signed up with and ask for a code. It arrives by email, and you type it in the app.",
+        "codeSite": "The website opens. Confirm your details and choose to sign in with a code by email.",
+        "codeMail": "The code arrives by email, and you type it on the website.",
+        "addTitle": "Add to the home screen",
+        "add": "Nothing to download from a store. Once added, open Madregot from its icon.",
+        "addIphone": "Tap the share button, the square with the arrow, and choose “Add to Home Screen”. Then open Madregot from its icon.",
+        "addAny": "The website shows short steps for your phone. Then open Madregot from its icon.",
+        "iconWhen": "The website is already installed here, so there is no need to add it again.",
+        "codeIcon": "Tap sign in, type the email you signed up with and ask for a code.",
+        "haveIcon": "Already have a Madregot icon? No need to add it again.",
+        "bothIcons": "Already have the website’s icon on your home screen? Install the app anyway, and sign in from the new app."
+      },
+      "picture": {
+        "mail-iphone": "The iPhone button in the approval email",
+        "mail-android": "The Android button in the approval email",
+        "code-mail": "The email with the code",
+        "enter": "The screen for signing in with a code",
+        "add-android": "The screen for adding to the home screen",
+        "signin": "The sign-in screen"
+      }
+    }
   },
   "signupSearch": {
     "title": "Sign-ups",
@@ -16487,6 +16569,7 @@
     "state_in": "In the app",
     "state_blocked": "Approved, entry is closed for now",
     "state_joined": "Joined",
+    "state_u21Approved": "Approved, handled by hand",
     "state_contacted": "Already contacted",
     "state_file": "In the academy file, not signed up yet",
     "state_rejected": "Request declined",

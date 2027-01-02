@@ -61,10 +61,15 @@ export async function readPack(db: Db, id: string): Promise<PackRow | null> {
 
 const key = (name: string) => levelName(name).replace(/\s+/g, ' ').trim().toLowerCase();
 
+/** What the six levels say, name and line: whoever runs the academy alone. A level is found by its number everywhere, so its name is free. */
+export const mayRenameLevel = (c: VerifiedCaller, row: Pick<PackRow, 'band_number'>): boolean =>
+  mayOpenPack(c) && isAcademyManager(c) && !isOpenedPack(row.band_number);
+
 /** An open pack or level that people would read as the same one. */
-const nameTaken = (rows: PackRow[], name: string, except?: string): boolean =>
+const nameTaken = (rows: PackRow[], name: string, except?: PackRow): boolean =>
   // "דבוקה 2" and "רמה 5" are read as a club pack and as one of the six levels, whatever is in them.
-  /^(דבוקה|רמה)\s*\d{1,2}$/.test(name) || rows.some((r) => r.active !== false && r.id !== except && key(r.name) === key(name));
+  // A level may take its own number back.
+  (/^(דבוקה|רמה)\s*\d{1,2}$/.test(name) && !(except && !isOpenedPack(except.band_number) && key(name) === `רמה ${except.band_number}`)) || rows.some((r) => r.active !== false && r.id !== except?.id && key(r.name) === key(name));
 
 /**
  * A new pack, empty. `likeId` = the level whose paces it starts with: a pack with no paces of its own sends nothing to a trainee who has no
@@ -97,7 +102,7 @@ export async function editPack(db: Db, row: PackRow, change: { name?: string; pu
   if (change.name !== undefined && change.name !== row.name) {
     const { data, error } = await db.from('academy_bands').select(PACK);
     if (error) throw error;
-    if (nameTaken((data ?? []) as unknown as PackRow[], change.name, row.id)) return packFailure(409, 'name_taken', 'There is a pack with this name');
+    if (nameTaken((data ?? []) as unknown as PackRow[], change.name, row)) return packFailure(409, 'name_taken', 'There is a pack with this name');
     patch.name = change.name;
   }
   if (change.purpose !== undefined) {

@@ -154,7 +154,8 @@ describe('without week=plan the answer is what it was before', () => {
   for (const name of Object.keys(CASES)) {
     it(name, async () => {
       const body = await text(name);
-      expect(body).toMatchSnapshot();
+      // Two routes answer one field more since 31.12.2026 (lib/coach/effort-today); the rest is still held to the old bytes.
+      expect(body.replace(/"effortToday":(null|\d+),/g, '')).toMatchSnapshot();
       expect(body).not.toContain('weekStartsOn');
       // Any other value is not a choice either (the roster's own `week` is a date).
       if (name !== 'coach/roster') expect(await text(name, 'week=monday')).toBe(body);

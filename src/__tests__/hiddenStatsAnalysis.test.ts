@@ -96,6 +96,14 @@ describe('activities/analysis — hidden stats', () => {
     expect(body.trainingEffect).toEqual({ aerobic: 3.1 });
     expect(body.hrVisible).toBe(true);
   });
+  it('conditions carry the temperature by hour, of the run\'s own day only', async () => {
+    asOwner();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ hourly: {
+      time: ['2026-11-18T23:00', '2026-11-19T05:00', '2026-11-19T06:00', '2026-11-19T07:00', '2026-11-20T06:00'], temperature_2m: [15, 20, 22, null, 30],
+      relative_humidity_2m: [70, 70, 70, 70, 70], dew_point_2m: [16, 16, 16, 16, 16], apparent_temperature: [23, 23, 23, 23, 23] } }), { status: 200 })));
+    const { body } = await analysis();
+    expect(body.conditions).toMatchObject({ tempC: 22, hours: [{ h: 5, tempC: 20 }, { h: 6, tempC: 22 }] });
+  });
   it('teammate, heart rate hidden: HR trace closed even though the runner allows it (as /stream already did)', async () => {
     asTeammate(); hide('heart_rate');
     const { body } = await analysis();

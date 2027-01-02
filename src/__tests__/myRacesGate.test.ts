@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { mayWriteRacePlan, parseRaceBody, raceSeat } from '@/lib/packs/races';
+import { isOneEmoji, mayWriteRacePlan, parseRaceBody, raceSeat } from '@/lib/packs/races';
 import { makeFakeDb, session, type Op } from './helpers/packsFakeDb';
 
 /**
@@ -85,5 +85,29 @@ describe('PUT /api/academy/race-plan', () => {
     const res = await plan.PUT(req('https://x.test/api/academy/race-plan?race=r1', { method: 'PUT', body }));
     expect(res.status).toBe(200);
     expect(writes.some((w) => w.table === 'race_plans')).toBe(true);
+  });
+});
+
+describe('the emoji of a race (migration 472)', () => {
+  const race = { name: 'Milano', date: '2027-04-04', distanceM: 42195 };
+  const post = (emoji: unknown) => races.POST(req('https://x.test/api/academy/my-races', { method: 'POST', body: JSON.stringify({ ...race, emoji }) }));
+  it('is one picture: flags, joined ones and skin tones count as one', () => {
+    for (const e of ['🇮🇹', '🌊', '⛰️', '🏁', '🏃🏽‍♀️', '👨‍👩‍👧', '❤️']) expect(isOneEmoji(e), e).toBe(true);
+    for (const e of ['', 'a', '7', '🌊🌊', '🌊 ', ' ', '<b>', 7, null]) expect(isOneEmoji(e), String(e)).toBe(false);
+  });
+  it('not named is not touched, null takes it off, anything else is refused', () => {
+    expect(parseRaceBody(race, false)).toEqual({ ok: true, row: expect.not.objectContaining({ emoji: expect.anything() }) });
+    expect(parseRaceBody({ emoji: null }, true)).toEqual({ ok: true, row: { emoji: null } });
+    expect(parseRaceBody({ emoji: 'hi' }, true)).toEqual({ ok: false, field: 'emoji' });
+  });
+  it('any runner saves one on their own race', async () => {
+    requireSession.mockResolvedValue(session({ athleteId: 'runner-1' }));
+    expect((await post('🌊')).status).toBe(201);
+    expect(writes.find((w) => w.table === 'athlete_races')?.calls.find(([m]) => m === 'insert')?.[1][0]).toEqual(expect.objectContaining({ athlete_id: 'runner-1', emoji: '🌊' }));
+  });
+  it('an emoji that is not a picture is refused before anything is written', async () => {
+    requireSession.mockResolvedValue(session({ athleteId: 'runner-1' }));
+    expect((await post('wave')).status).toBe(400);
+    expect(writes).toHaveLength(0);
   });
 });

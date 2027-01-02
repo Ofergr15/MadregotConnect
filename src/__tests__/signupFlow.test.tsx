@@ -23,7 +23,11 @@ vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: async () => {} }));
 vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: async () => {}, deviceFromUa: () => 'test' }));
 vi.mock('@/lib/onboarding/track', () => ({ trackOnb: () => {} }));
 
+const session = vi.hoisted(() => ({ now: null as object | null }));
+vi.mock('@/lib/supabase/client', () => ({ getSupabase: () => ({ auth: { getSession: async () => ({ data: { session: session.now } }) } }) }));
+
 import { SignupFlow } from '@/components/join/SignupFlow';
+import { wayOf } from '@/components/join/AfterSignup';
 import { copySignupGender } from '@/lib/join/copy-gender';
 import { EMPTY, academyBody, clubBody, problemsIn, raceTime, stepsOf, trackFromQuery, u21Body, type Answers } from '@/lib/join/signup-flow';
 import { forgetSignupSwitches, signupFlowSwitches } from '@/lib/join/signup-flow-server';
@@ -170,6 +174,13 @@ describe('the page', () => {
     await waitFor(() => expect(screen.getByText(w.end.new.title)).toBeTruthy());
     expect(posts).toEqual([['/api/public/signup', expect.objectContaining({ groupId: 'g1', email: 'dana@example.test' })]]);
     expect(sessionStorage.getItem('signup-flow-draft')).toBeNull();
+    // What comes next, and the guide behind one button. Neither has a download before the approval.
+    expect(screen.getByTestId('signup-next').textContent).toContain(w.after.waitTitle);
+    press(w.after.open);
+    expect(screen.getByTestId('signup-guide').textContent).toContain(w.after.guideWhen);
+    expect(screen.getByTestId('signup-guide').querySelector('a')).toBeNull();
+    fireEvent.popState(window);
+    await waitFor(() => expect(screen.getByText(w.end.new.title)).toBeTruthy());
   });
 
   it('keeps no health answer and no body number in the tab', () => {
@@ -188,5 +199,39 @@ describe('the page', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(w.failure.failed));
     expect((screen.getByLabelText(/שם מלא/) as HTMLInputElement).value).toBe('Noga Levi');
     expect(sessionStorage.getItem('signup-flow-draft')).toBeNull();
+  });
+});
+
+describe('the way in that is shown after the form', () => {
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) Safari/604.1', ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131', PC = 'Mozilla/5.0 (Windows NT 10.0) Chrome/131';
+  afterEach(() => vi.restoreAllMocks());
+  it.each([
+    [IPHONE, 30, false, 'iphone'], [IPHONE, null, false, 'iphone'], [ANDROID, 30, false, 'android'], [PC, 30, false, 'computer'],
+    [IPHONE, 20, false, 'site'], [ANDROID, 20, false, 'site'], [PC, 20, false, 'site'],
+    [ANDROID, 30, true, 'installed'], [ANDROID, 20, true, 'installed'], [IPHONE, 20, true, 'installed'], [IPHONE, 30, true, 'iphoneIcon'],
+  ] as const)('%s, %s years, in the icon %s: %s', (ua, age, icon, way) => {
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: icon } as MediaQueryList);
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(ua);
+    expect(wayOf(age)).toBe(way);
+  });
+});
+
+describe('the form opened where a member is signed in, as the installed site does with a link', () => {
+  const draw = () => render(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><SignupFlow initialTrack={null} u21 /></NextIntlClientProvider>);
+  beforeEach(() => { sessionStorage.clear(); window.history.replaceState(null, ''); localStorage.setItem('athlete_id', 'a1'); localStorage.setItem('athlete_name', 'Dana Cohen'); vi.stubGlobal('fetch', vi.fn(async () => new Response('{}'))); });
+  afterEach(() => { cleanup(); localStorage.clear(); session.now = null; vi.unstubAllGlobals(); });
+  it('says so first, and the form is one tap away', async () => {
+    session.now = {};
+    draw();
+    await waitFor(() => expect(screen.getByText(he.accountChoice.signupForm)).toBeTruthy());
+    expect(document.body.textContent).toContain('Dana Cohen');
+    expect(screen.queryByText('MADREGOT CLUB')).toBeNull();
+    fireEvent.click(screen.getByText(he.accountChoice.signupForm));
+    expect(screen.getByText('MADREGOT CLUB')).toBeTruthy();
+  });
+  it('a name left behind with no session: the form, as for everybody', async () => {
+    draw();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText('MADREGOT CLUB')).toBeTruthy();
   });
 });

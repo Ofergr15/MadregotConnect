@@ -819,6 +819,10 @@ Recorded exposure changes, **2026-12-03** (owner approved both):
   "you're in" push can never reach an iPhone. They act only on the caller's own device
   and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
 
+Recorded staff read, **2026-12-31** (owner decision 31.12): a member's own answer "אין לי Garmin" (`athletes.setup_progress.garmin = 'none'`)
+reaches staff as `garmin: connected | none | missing` on `GET /api/admin/entry-queue`, whose staff gate is unchanged. A full connection is Garmin,
+unless the person said they have none: `garminStanding()` is the one rule. Beside it `connection` (full, or partial and what is left). Contract `docs/native-contracts/garmin-standing.md`.
+
 Recorded staff read, **2026-12-22** (gap 7, flag `survey_by_pack`, club scope, default off; no migration):
 `GET /api/surveys/:id/by-pack` (`requireStaff`; members 403, flag off 404) gives a poll's results per pack:
 members asked, answered and the count per option — **counts only**, no name and no athlete id. Not a widening:
@@ -837,6 +841,11 @@ own read get none of it, and a club runner's board carries nothing. Read only: n
 free-text note is not sent. Pinned by `src/__tests__/academyMonitoringRoles.test.ts`. Sleep and resting HR stay off the
 staff alerts for every role (`HEALTH_ALERTS_ON`, `lib/coach/alerts.ts`).
 
+Recorded exposure change, **2026-12-31** (owner's yes): `GET /api/coach/roster` answers `effortToday`, how hard each runner said
+today's run was (1 to 10, `lib/coach/effort-today.ts`), to **every staff member for every pack**, also where the pain is hidden from them
+(`painHidden`). Not the free text, not the pain, and no runner reads another's: the route is staff only. Absent = not read, null = no answer.
+Pinned by `src/__tests__/coachEffortToday.test.ts`.
+
 Recorded exposure change, **2026-12-22** (owner's yes, relayed by Patrick 22.12 22:40, #1385): these switches are on by
 default, for **staff only**, each still refused by its own role check on the server. Rows about people they may already open:
 `coach_compliance_grid`, `coach_workouts_table`, `coach_alerts` (no run in N days, workout not on the watch; never sleep or
@@ -844,6 +853,11 @@ resting HR), `coach_week_km` — scoped by `staffAthleteScope`: club staff (coac
 manager every academy member, an academy coach their **own** trainees.
 Screens in the app: `native_mgmt_v4_parity`, `native_mgmt_registrations`, `native_mgmt_onboarding_funnel`,
 `native_mgmt_numbers`, `native_mgmt_control_room`. A runner, a pack leader and a signed-out caller get none of them.
+
+Recorded staff read, **2026-12-31** (flag `native_pack_vs_plan`, **default off**, admin-only to switch): `GET /api/coach/pack-runs` gives
+staff one pack's runs of one day, each with the watch's steps and laps (pace per part), so the app can draw the whole pack against the
+workout. Scoped by `staffAthleteScope`; the same staff already read each of these runs on its own page. Ids only: no name, heart rate or
+notes. Members 403, switch off 404. Pinned by `src/__tests__/coachPackRuns.test.ts`.
 
 Recorded exposure change, **2026-12-12** (T122, flag `workout_library`, off; migration 406
 unapplied): a new staff-only route `GET /api/workouts/library` (requireStaff) lists every
@@ -954,7 +968,7 @@ leader-status read and the b23 leader reads of that pack, so it stays a staff de
 Recorded change, **2027-01-01** (Ofer, flag `academy_open_packs`, default off): every coach and academy manager may **open a pack of the academy** and
 put trainees in it (`/api/academy/packs`, `lib/academy/open-packs.ts`): a coach only their own trainees, a manager all. It is a row of `academy_bands` from number
 10 on, **never of `groups`**: a fourth club pack makes `clubPaceGroupsClear` false, and a trainee with a `group_id` is sent the club's week. Code that reads meaning
-into a band's number must leave those out (`isOpenedPack`). Pinned by `src/__tests__/academyOpenPacks.test.ts`.
+into a band's number must leave those out (`isOpenedPack`). Since 02.01.2027 whoever runs the academy may rename levels 4 to 9 too ("סאב 3:20"): find a level by `band_number`, never by its name. Pinned by `src/__tests__/academyOpenPacks.test.ts`.
 
 Recorded exposure change, **2026-12-13** (Roi 12.12 item 12 option a, flag `ai_week_suggest`, default off;
 migration 409 unapplied): `week_suggestions` holds a coach's **draft** of next week per pack, built deterministically
@@ -1182,6 +1196,12 @@ payload is copied. With the database down the mail still goes. The level is read
 (members, joined and active today, Garmin, notifications, sign-ups, iPhone versions), no name, id or address. A field added there goes to an
 outside service: it must stay a number. Pinned by `src/__tests__/clubCounts.test.ts` and `q108PushIdsSentryHook.test.ts`.
 
+Recorded change, **2027-01-01** (owner): a U21 request (`u21_contact_requests`) is a regular request with no way into the app. Admins get a
+push and a mail that name nobody (`lib/u21/contact-notify.ts`), and the rows are in 'פניות' and on the entry queue, **for admins alone**. Staff mark
+`joined` (shown as approved, handled by hand for now: no account, Ofer 2.1). `/api/u21/move` takes a waiting club or academy applicant there and back, **the academy manager and admins**, person
+by person and never by age; `signup_requests.status = 'moved'` is then on no waiting list and cannot be approved. Needs
+`supabase/drafts/u21_joined_and_moves.NOT-RUN.sql`. Contract `docs/native-contracts/u21-contact.md`, pinned by `src/__tests__/u21Moves.test.ts`.
+
 Recorded exposure change, **2027-01-01** (owner's yes 1.1, 08:48; the screen waits behind `native_club_numbers`, **default off**): `GET /api/club/numbers`
 gives any verified member the club's km of a week or a month by pack, academy track and day, and the km of the members of **their own** pack or track as a
 sorted list of bare numbers: no name, no id, which one is theirs. Whoever left the boards (`leaderboard_opt_out`) has no bar for anybody else. A test account
@@ -1210,6 +1230,10 @@ sign-up. `/academy-register` keeps its address (sent links, the iPhone app's lis
 academy tracks and sends its `inviteToken`, and only a card that is `existing` or `imported` still gets the academy's own page. `/academy` and `/join/onboard`
 redirect to it. A Strava sign-in nobody in the club matches writes **no row and opens no session** any more: it goes to the form. `/welcome` without a link the
 club knows goes to `/?signin=1`. The logo has one place: centred, 44px, under the photo (`door.tsx`). Pinned by `src/__tests__/oneSignupForm.test.tsx`.
+
+Recorded change, **2027-01-02** (Ofer's ask): `/api/admin/registrations/to-academy` lets a request for the club straight into the academy, with a coach and an
+academy pack and **no club pack** (`lib/academy/from-request.ts`). For an approver who also manages the academy; the GET gives them the coaches' names and the packs. The screen is the iPhone app's only (Ofer, same day: the website gets no new screens).
+The card goes through `acceptAction`, the one acceptance. Contract `docs/native-contracts/request-to-academy.md`, pinned by `src/__tests__/requestToAcademy.test.ts`.
 
 Recorded exposure change, **2027-01-02**: `GET /api/setup` gives the caller alone, from the session, what their own sign-up form said:
 `young` (yes/no, under 21) and, while the account has no birth date, `birthDateAsked` from their approved club request or their academy form (`askedBirthDate`), never while viewing as somebody. The server

@@ -129,7 +129,8 @@ export async function loadOnboardingJourney(db: Db, now: Date = new Date(), mark
     return pushes;
   })();
   const [reqRes, ev, athRes, mails, pushes, academy] = await Promise.all([reqRead, evRead, athRead, mailsRead, pushesRead, academyReads(db)]);
-  const reqs = orThrow(reqRes);
+  // 'moved': staff moved them to the U21 track, which has no way into the app.
+  const reqs = orThrow(reqRes).filter((r) => r.status !== 'moved');
   // The newest address each member left on the waiting screen. Not read = undefined, and then a Strava member has no mark.
   const leftRead = !reqRes.error && reqs.every((r) => r.notify_email !== undefined);
   const leftBy = new Map(reqs.flatMap((r) => (r.athlete_id && r.notify_email ? [[r.athlete_id, r.notify_email] as const] : [])));

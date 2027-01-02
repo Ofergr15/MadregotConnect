@@ -8,10 +8,12 @@ import { U21_CONTACT_LIMITS } from '@/lib/join-flow/limits';
  * U21 as manual contact only (`u21_contact_only`): what is kept, who may read it, and that nothing else happens.
  * All names and numbers are made up.
  */
-const h = vi.hoisted(() => ({ client: null as unknown, caller: {} as Record<string, unknown>, denied: null as Response | null }));
+const h = vi.hoisted(() => ({ client: null as unknown, caller: {} as Record<string, unknown>, denied: null as Response | null, told: 0 }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => h.client }));
 vi.mock('@/lib/u21/env-guard', () => ({ assertU21ServerEnv: () => ({ denied: null }) }));
 vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => ({ denied: h.denied, caller: h.caller }) }));
+
+vi.mock('@/lib/u21/contact-notify', () => ({ tellStaffOfU21Request: async () => { h.told += 1; } }));
 
 import { FEATURES, PUBLIC_FEATURE_KEYS, isAdminOnlyFeature, resolveClubScope } from '@/lib/features/flags';
 import { clearYouthCache } from '@/lib/youth/world';

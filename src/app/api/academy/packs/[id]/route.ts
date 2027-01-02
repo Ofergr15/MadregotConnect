@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { closePack, editPack, isFailure, isId, mayEditPack, PACK_NAME_MAX, PACK_PURPOSE_MAX, packLine, packOut, readPack } from '@/lib/academy/open-packs';
+import { closePack, editPack, isFailure, isId, mayEditPack, mayRenameLevel, PACK_NAME_MAX, PACK_PURPOSE_MAX, packLine, packOut, readPack } from '@/lib/academy/open-packs';
 import { packGate, packNo, packSaid } from '@/lib/academy/open-packs-gate';
 
 export const dynamic = 'force-dynamic';
@@ -8,7 +8,7 @@ type Params = { params: Promise<{ id: string }> };
 
 /**
  * PATCH /api/academy/packs/:id { name?, purpose? }, DELETE /api/academy/packs/:id: a pack the staff opened, by whoever opened it or runs the academy
- * (requireStaffCaller inside packGate). The six goal levels are never changed or closed here (404). DELETE only closes it, and only when it is
+ * (requireStaffCaller inside packGate). The name and the line of the six goal levels: whoever runs the academy. They are never closed (404). DELETE only closes it, and only when it is
  * empty: 409 `pack_not_empty` with how many are in it.
  */
 export async function PATCH(request: Request, { params }: Params) {
@@ -28,7 +28,7 @@ export async function PATCH(request: Request, { params }: Params) {
     }
     if (!Object.keys(change).length) return packNo(400, 'bad_request', 'name or purpose is required');
     const row = isId(id) ? await readPack(db, id) : null;
-    if (!row || row.active === false || !mayEditPack(caller, row)) return packNo(404, 'no_such_pack', 'No such pack');
+    if (!row || row.active === false || !(mayEditPack(caller, row) || mayRenameLevel(caller, row))) return packNo(404, 'no_such_pack', 'No such pack');
     const saved = await editPack(db, row, change);
     return isFailure(saved) ? packSaid(saved) : NextResponse.json({ pack: packOut(saved) });
   });

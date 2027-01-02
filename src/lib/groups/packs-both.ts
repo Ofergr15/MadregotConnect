@@ -2,7 +2,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { bandMeaning, toBand } from '@/lib/academy/bands';
-import { mayEditPack, mayOpenPack, openPacksOn } from '@/lib/academy/open-packs';
+import { mayEditPack, mayOpenPack, mayRenameLevel, openPacksOn } from '@/lib/academy/open-packs';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { isRosterTrainee } from '@/lib/academy/roster-trainee';
 import { surelyNotU21 } from '@/lib/academy/surely-adult';
@@ -138,6 +138,8 @@ export async function academyPart(db: Db, caller: VerifiedCaller, rows: BothRow[
     scope: manager ? 'academy' as const : 'coach' as const,
     bands: bands.filter((b) => b.active !== false).map((b) => ({ ...small(b), meaning: bandMeaning(toBand(b)), ...goalOf(goals, 'level', b.id),
       ...(opens && mayEditPack(caller, b) ? { mayEdit: true } : {}),
+      // Apart from mayEdit, which installed builds read as "may close" too.
+      ...(opens && mayRenameLevel(caller, b) ? { mayRename: true } : {}),
     })),
     members: mine.map((p) => {
       const b = p.academy_band_id ? byId.get(p.academy_band_id) : undefined;
