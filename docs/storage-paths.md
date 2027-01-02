@@ -25,7 +25,7 @@ served without any SELECT policy; private buckets use `createSignedUrl()` (servi
 | `api/admin/birthdays/photo` | feed-media | upload, getPublicUrl | service role |
 | `api/feed/media`, `api/feed/posts`, `api/feed/items/[id]` | feed-media | upload, getPublicUrl | service role |
 | `api/quality-session/photos`, `lib/quality-session/album-fetch.ts` | feed-media | upload, getPublicUrl | service role |
-| `api/pro/white-papers`, `api/pro/white-papers/[id]`, `api/pro/white-papers/upload` | content-files (private, migration 421) | upload, remove, list, download, createSignedUrl(s) (10 min), createSignedUploadUrl (`white-papers-incoming/`, once) | service role |
+| `api/pro/white-papers`, `api/pro/white-papers/[id]`, `api/pro/white-papers/upload`, `lib/pro/white-papers-server.ts` | content-files (private, migration 421) | upload, remove, list, download, createSignedUrl(s) (10 min), createSignedUploadUrl (`white-papers-incoming/`, once) | service role |
 | `lib/health-declaration/files.ts` (behind `health_declaration`) | health-declarations (private, `drafts/health_declaration_v2`) | upload (never over a file that is there), remove (a signature that was not kept; all of a person who is deleted), list, createSignedUrl (1 min) | service role (passed in) |
 | `lib/sponsors/club-server.ts` (behind `club_sponsors`, `club_sponsor_benefits`) | sponsor-logos (private, `drafts/club_sponsors.NOT-RUN.sql`) | createSignedUploadUrl (a new name every time), createSignedUrl (1 min, to look at it), createSignedUrls (1 hour) | service role |
 | `api/admin/badges/icon` | badge-icons | upload, getPublicUrl | service role |
