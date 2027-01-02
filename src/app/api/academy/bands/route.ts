@@ -5,6 +5,7 @@ import { isValidPaceOffset, MAX_PACE_OFFSET_SEC, MIN_PACE_OFFSET_SEC } from '@/l
 import {
   isAcademyManager, pairLookupError, requireAcademyManager, requireTraineeAccess,
 } from '@/lib/academy/pairing-server';
+import { keptOutOf, ONLINE_NOT_INJURED } from '@/lib/academy/injured-band';
 import { internalErrorBody } from '@/lib/api-error';
 import { errorCode } from '@/lib/errors/swallowed';
 
@@ -119,7 +120,12 @@ export async function PUT(request: Request) {
     }
 
     const update: Record<string, unknown> = {};
-    if (hasBand && bandId !== pair.academyBandId) update.academy_band_id = bandId;
+    if (hasBand && bandId !== pair.academyBandId) {
+      if ((await keptOutOf(supabase, bandId, [athleteId])).size) {
+        return NextResponse.json({ error: 'A trainee of ONLINE moves to TEAMS before the pack of the injured', code: ONLINE_NOT_INJURED }, { status: 409 });
+      }
+      update.academy_band_id = bandId;
+    }
     if (hasOffset && paceOffsetSec !== pair.academyPaceOffsetSec) {
       update.academy_pace_offset_sec = paceOffsetSec;
     }

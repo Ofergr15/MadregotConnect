@@ -12,7 +12,7 @@ Nobody is notified by any of these. All are refused while viewing as somebody.
 
 | | |
 |---|---|
-| `POST /api/academy/packs` | `{ name, purpose?, likeId?, people? }` → `{ pack: { id, bandNumber, name, purpose }, people }` |
+| `POST /api/academy/packs` | `{ name, purpose?, likeId?, injured?, people? }` → `{ pack: { id, bandNumber, name, purpose }, people }` |
 | `PATCH /api/academy/packs/:id` | `{ name?, purpose? }` → `{ pack }` |
 | `DELETE /api/academy/packs/:id` | closes it → `{ closed: true }` |
 | `POST /api/academy/packs/:id/people` | `{ people }` → `{ people }`. Also into one of the six levels |
@@ -20,12 +20,20 @@ Nobody is notified by any of these. All are refused while viewing as somebody.
 - `name`: one line, 1 to 40. `purpose`: one line up to 120, or null; **the trainees read both**.
 - `likeId`: the level whose paces it starts with. Without it, a trainee with no test of their own gets no workout by pace from this pack.
 - `people` in: `[{ athleteId, from }]`, up to 100; `from` = the id of the level they were shown in, or null.
-- `people` out: `[{ athleteId, ok }]`, and for `ok: false` a `code`: `not_yours`, `not_in_academy`, `changed` (they moved since), `not_saved`. One refusal does not stop the
+- `people` out: `[{ athleteId, ok }]`, and for `ok: false` a `code`: `not_yours`, `not_in_academy`, `changed` (they moved since), `not_saved`, `online_not_injured`. One refusal does not stop the
   others. `people: null` from the first route = the pack is open and nobody was added.
 - PATCH and DELETE: whoever opened it, or runs the academy. Anybody else: 404 `no_such_pack`.
 - The six levels (4 to 9): PATCH for whoever runs the academy alone, so "דבוקה 5" can be "סאב 3:20". DELETE: 404 for everybody. Their number stays, and
   "דבוקה 5" can be written back on level 5 only.
 - DELETE of a pack with people: 409 `pack_not_empty` with `people`, how many.
+
+## The pack of the injured
+
+Ofer, 2.1.2027: a trainee of ONLINE is not put in it; they move to TEAMS first. `POST … { injured: true }` opens it, and the mark stays under any later name. A
+pack with "פצועים" in its name counts as one without the mark. The server holds to it in every route that puts somebody in a level: here and in
+`members/bulk` the person gets `online_not_injured`; `trainee-setup`, `bands` and `test-analysis` answer 409 with that `code`. Somebody who is in
+it already stays. In `packs-both`: `bands[].injured: true`, and `members[].academyTrack: "online"` (absent = not in ONLINE, or not read). The track is what the staff
+chose, and with `academy_track_from_form` also what the form asked for. Moving somebody who is in the pack to ONLINE is not stopped.
 
 Refusals: 400 `bad_name | bad_purpose | bad_request | no_such_level`, 403 `view_as_read_only | academy_staff_required`, 404 `not_found` (the switch) `| no_such_pack`,
 409 `name_taken | busy | pack_not_empty | no_table`. "דבוקה 2" and "רמה 5" are `name_taken` too: they are read as the club's packs and the six levels.

@@ -1,4 +1,5 @@
 import type { Connection, GarminStanding } from '@/lib/onboarding/native-setup';
+import type { PhoneKind } from '@/lib/onboarding/phone-kind';
 import { maintenanceBlocks, type MaintenanceState } from '@/lib/maintenance-rule';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -60,6 +61,8 @@ export interface EntryQueueMember {
   garmin?: GarminStanding;
   /** Full, or partial and what is left (connectionOf). Left out when the devices were not read. */
   connection?: Connection;
+  /** Only on a let-in member whose connection is partial, and only when it was read (phoneKinds). */
+  phoneKind?: PhoneKind;
   hasStrava: boolean;
   /** A browser subscription or the iPhone app: whether they can be told anything. */
   hasPush: boolean;

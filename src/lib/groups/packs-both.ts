@@ -2,6 +2,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { bandMeaning, toBand } from '@/lib/academy/bands';
+import { isInjuredBand, onlineOf } from '@/lib/academy/injured-band';
 import { mayEditPack, mayOpenPack, mayRenameLevel, openPacksOn } from '@/lib/academy/open-packs';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { isRosterTrainee } from '@/lib/academy/roster-trainee';
@@ -124,16 +125,18 @@ export async function academyPart(db: Db, caller: VerifiedCaller, rows: BothRow[
   const bands = ((data ?? []) as unknown as BandRow[]).sort((a, b) => a.band_number - b.band_number);
   const byId = new Map(bands.map((b) => [b.id, b]));
   const ids = mine.map((p) => p.id);
-  const [testRows, groupRows, injured, opens] = await Promise.all([
+  const [testRows, groupRows, injured, opens, online] = await Promise.all([
     ids.length ? db.from('academy_tests').select('athlete_id, status').in('athlete_id', ids) : { data: [], error: null },
     db.from('groups').select('id, name').eq('coach_id', COACH_ID),
     academyInjured(db, caller, mine, coaches),
     mayOpenPack(caller) ? openPacksOn(db, caller.athleteId) : false,
+    // Who the pack of the injured does not take. Not read: the route of the move says it.
+    onlineOf(db, ids).catch((err: unknown) => { console.error('[packs-both] tracks not read:', errorCode(err)); return new Set<string>(); }),
   ]);
   const tested = testRows.error ? null : new Set(((testRows.data ?? []) as Array<{ athlete_id: string; status?: string | null }>)
     .filter((r) => (r.status ?? 'approved') === 'approved').map((r) => r.athlete_id));
   const groupName = new Map(((groupRows.data ?? []) as Array<{ id: string; name: string | null }>).map((g) => [g.id, g.name ? groupDisplayName(g.name) : null]));
-  const small = (b: BandRow) => ({ id: b.id, bandNumber: b.band_number, name: b.name });
+  const small = (b: BandRow) => ({ id: b.id, bandNumber: b.band_number, name: b.name, ...(isInjuredBand(b) ? { injured: true } : {}) });
   return {
     scope: manager ? 'academy' as const : 'coach' as const,
     bands: bands.filter((b) => b.active !== false).map((b) => ({ ...small(b), meaning: bandMeaning(toBand(b)), ...goalOf(goals, 'level', b.id),
@@ -150,6 +153,7 @@ export async function academyPart(db: Db, caller: VerifiedCaller, rows: BothRow[
         // A level that was closed while they were in it. No number and no name = its row is not there.
         ...(p.academy_band_id && !open ? { inactiveBand: b ? small(b) : { id: p.academy_band_id, bandNumber: null, name: '' } } : {}),
         groupId: p.group_id, groupName: p.group_id ? groupName.get(p.group_id) ?? null : null,
+        ...(online.has(p.id) ? { academyTrack: 'online' } : {}),
         ...(tested ? { hasTest: tested.has(p.id) } : {}),
       };
     }),

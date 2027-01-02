@@ -22,4 +22,8 @@ Connecting is one process (the owner, 31.12.2026). Full = the app was opened, Ga
 there is a photo. Strava is offered and never makes anybody partial. `connection` is left out when the devices could not be read.
 The app's words: "חיבור מלא", "חיבור חלקי".
 
-Tests: `garminStanding.test.ts`, `entryQueueGarmin.test.ts`.
+`phoneKind: "iphone" | "android" | "unknown"` stands beside a `partial` connection of somebody who was let in, on the same staff route
+(`phoneKinds()` in `src/lib/onboarding/phone-kind.ts`): the iPhone app when it is signed in, else the newest phone seen in the browser
+(notifications, or a step of the sign-up). An iPad is `iphone`. Left out when it could not be read, and on everybody else.
+
+Tests: `phoneKind.test.ts`, `garminStanding.test.ts`, `entryQueueGarmin.test.ts`.

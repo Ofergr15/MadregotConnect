@@ -47,6 +47,15 @@ describe('garmin on each member', () => {
     expect((await (await get()).json()).members[0]).not.toHaveProperty('connection');
   });
 
+  it('and which phone, beside a partial connection only', async () => {
+    pushReach.mockResolvedValueOnce(new Map([['b', { devices: 1, iphone: true }]]) as never);
+    const members = (await (await get()).json()).members as { id: string; phoneKind?: string }[];
+    expect(members.find((m) => m.id === 'b')?.phoneKind).toBe('iphone');
+    expect(members.find((m) => m.id === 'c')?.phoneKind).toBe('unknown');
+    pushReach.mockResolvedValueOnce(null);
+    expect((await (await get()).json()).members[0]).not.toHaveProperty('phoneKind');
+  });
+
   it('connected, said there is none, or missing', async () => {
     expect(await standing()).toEqual({ a: 'connected', b: 'none', c: 'missing' });
   });
