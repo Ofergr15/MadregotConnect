@@ -12,7 +12,7 @@ vi.mock('@/lib/academy/admit-server', () => ({ acceptAction: accept }));
 vi.mock('@/lib/auth/apple-signup', () => ({ carryAppleSubToAthlete: async () => 'none' }));
 vi.mock('@/lib/academy/u21', () => ({ u21Among: async () => new Set() }));
 vi.mock('@/lib/auth/row-powers', () => ({ rowGivesMore: async () => false }));
-const { requestToAcademy } = await import('@/lib/academy/from-request');
+const { academyPlaces, requestToAcademy } = await import('@/lib/academy/from-request');
 
 const MAIL = 'dana@example.test';
 const caller = { athleteId: 'boss', email: 'boss@example.test', isSuperUser: true } as unknown as VerifiedCaller;
@@ -28,19 +28,22 @@ beforeEach(() => {
     schema: {
       signup_requests: ['id', 'email', 'group_id', 'status', 'athlete_id', 'full_name', 'phone', 'intake', 'invite_token', 'approved_at', 'approved_by', 'status_grant_used_at'],
       athletes: ['id', 'coach_id', 'name', 'email', 'phone', 'status', 'role', 'extra_roles', 'approved', 'invite_token', 'is_academy', 'onboarding_status', 'group_id', 'academy_band_id', 'gender'],
-      academy_bands: ['id', 'name', 'band_number', 'active'],
+      academy_bands: ['id', 'name', 'band_number', 'active', 'goal', 'pace_profile'],
       academy_candidates: ['id', 'name', 'email', 'phone', 'source', 'athlete_id', 'accepted_at', 'archived_at', 'archived_reason', 'intake', 'updated_at'],
     },
     unique: { athletes: [['email']] },
   });
   db.tables.signup_requests.push({ id: 'r1', email: MAIL, status: 'pending', group_id: 'g2', athlete_id: null, full_name: 'Dana Levi', phone: '050-0000000', intake: null, invite_token: null });
-  db.tables.academy_bands.push({ id: 'b4', name: 'Level 4', band_number: 4, active: true }, { id: 'b10', name: 'Morning', band_number: 10, active: true });
+  db.tables.academy_bands.push({ id: 'b4', name: 'Level 4', band_number: 4, active: true, goal: 'from the form', pace_profile: { description: 'sub 3' } }, { id: 'b10', name: 'Morning', band_number: 10, active: true });
   athlete({ id: 'c1', name: 'Coach', email: 'coach@example.test', role: 'academy_coach', approved: true, status: 'active' });
   accept.mockReset();
   accept.mockImplementation(async () => Response.json({ ok: true, coachName: 'Coach', paired: true, email: { ok: true } }));
 });
 
 describe('a club request into the academy', () => {
+  it('the packs to choose from say what each is for: the line staff wrote, else the form\'s, else nothing', async () => {
+    expect((await academyPlaces()).packs).toEqual([{ id: 'b4', n: 4, name: 'Level 4', purpose: 'sub 3' }, { id: 'b10', n: 10, name: 'Morning', purpose: null }]);
+  });
   it('asked for pack 2, goes to level 4: an academy account with no club pack, and the request is closed', async () => {
     expect(await go()).toMatchObject({ status: 'approved', coachName: 'Coach', packName: 'Level 4', emailed: true });
     expect(her()).toMatchObject({ is_academy: true, group_id: null, academy_band_id: 'b4', name: 'Dana Levi' });

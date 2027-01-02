@@ -57,7 +57,7 @@ export async function createImportCard(db: SupabaseClient, importedBy: string | 
   if (have && have.length) return true;
   const [{ data: coach }, { data: band }] = await Promise.all([
     db.from('athletes').select('id').eq('name', 'Sahar Azar').limit(1),
-    db.from('academy_bands').select('id').eq('name', 'דבוקה 6').limit(1),
+    db.from('academy_bands').select('id').eq('band_number', 6).limit(1),
   ]);
   const coachId = coach?.[0]?.id ?? null;
   const { error } = await db.from('academy_candidates').insert({

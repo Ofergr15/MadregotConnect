@@ -1,3 +1,4 @@
+import { bandMeaning, type BandPaceProfile } from './bands';
 import { randomBytes } from 'crypto';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -30,7 +31,7 @@ type Row = Record<string, unknown>;
 
 const no = (status: number, code: string, message: string) => NextResponse.json({ error: code, code, message }, { status });
 
-interface Band { id: string; name: string | null; band_number: number | null; active: boolean | null }
+interface Band { id: string; name: string | null; band_number: number | null; active: boolean | null; goal?: string | null; pace_profile?: unknown }
 interface Account {
   id: string; email: string | null; approved: boolean | null; status: string | null; role: string | null; invite_token: string | null;
   is_academy: boolean | null; onboarding_status: string | null; group_id: string | null; academy_band_id: string | null;
@@ -40,17 +41,17 @@ interface Card { id: string; athlete_id: string | null; accepted_at: string | nu
 const CARD = 'id, athlete_id, accepted_at, archived_at, archived_reason, intake';
 
 /** What the person can be given: the academy's coaches and its packs, 4 to 9 and the ones staff opened. */
-export async function academyPlaces(): Promise<{ coaches: Array<{ id: string; name: string }>; packs: Array<{ id: string; n: number; name: string }> }> {
+export async function academyPlaces(): Promise<{ coaches: Array<{ id: string; name: string }>; packs: Array<{ id: string; n: number; name: string; purpose: string | null }> }> {
   const db = createServerClient();
   const [people, bands] = await Promise.all([
     fetchAllRows<CoachCandidateRow & { name: string | null }>((from, to) => db.from('athletes').select('id, name, role, extra_roles, status, approved').eq('coach_id', COACH_ID)
       .order('name').order('id').range(from, to) as never),
-    db.from('academy_bands').select('id, name, band_number, active').order('band_number'),
+    db.from('academy_bands').select('id, name, band_number, active, goal, pace_profile').order('band_number'),
   ]);
   if (bands.error) throw bands.error;
   return {
     coaches: people.filter(canTakeTrainees).map((c) => ({ id: c.id, name: c.name ?? '' })),
-    packs: ((bands.data ?? []) as Band[]).filter((b) => b.active !== false && b.band_number != null).map((b) => ({ id: b.id, n: b.band_number!, name: b.name ?? '' })),
+    packs: ((bands.data ?? []) as Band[]).filter((b) => b.active !== false && b.band_number != null).map((b) => ({ id: b.id, n: b.band_number!, name: b.name ?? '', purpose: bandMeaning({ goal: b.goal, paceProfile: b.pace_profile as BandPaceProfile | null }) })),
   };
 }
 

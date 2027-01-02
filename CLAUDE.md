@@ -964,7 +964,7 @@ leader-status read and the b23 leader reads of that pack, so it stays a staff de
 Recorded change, **2027-01-01** (Ofer, flag `academy_open_packs`, default off): every coach and academy manager may **open a pack of the academy** and
 put trainees in it (`/api/academy/packs`, `lib/academy/open-packs.ts`): a coach only their own trainees, a manager all. It is a row of `academy_bands` from number
 10 on, **never of `groups`**: a fourth club pack makes `clubPaceGroupsClear` false, and a trainee with a `group_id` is sent the club's week. Code that reads meaning
-into a band's number must leave those out (`isOpenedPack`). Pinned by `src/__tests__/academyOpenPacks.test.ts`.
+into a band's number must leave those out (`isOpenedPack`). Since 02.01.2027 whoever runs the academy may rename levels 4 to 9 too ("סאב 3:20"): find a level by `band_number`, never by its name. Pinned by `src/__tests__/academyOpenPacks.test.ts`.
 
 Recorded exposure change, **2026-12-13** (Roi 12.12 item 12 option a, flag `ai_week_suggest`, default off;
 migration 409 unapplied): `week_suggestions` holds a coach's **draft** of next week per pack, built deterministically
