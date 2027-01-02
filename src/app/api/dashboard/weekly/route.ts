@@ -16,6 +16,7 @@ import { getDisplayWeekStart, extractWorkouts, getWorkoutKm, buildWeekBreakdown,
 import { academyOnlyReader, isManualPlan, ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
 import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
 import { planCoachFor } from '@/lib/plans/plan-coach';
+import { ownAcademyPack } from '@/lib/academy/own-pack';
 import { todayChangeFor } from '@/lib/plans/today-change';
 import { packNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import { breakdownForLane } from '@/lib/plans/lane-breakdown';
@@ -146,6 +147,7 @@ async function handleGET(request: Request) {
     const lane: Lane | null = laneRead.ok ? laneRead.lane ?? (me && !noGoal ? 2 : null) : null;
     // Who wrote the displayed week's plan (X4): a staff author from the plan-builder versions, else null.
     const planCoachRead = planCoachFor(supabase as never, currentPlan?.id);
+    const ownPackRead = me && ownPlan === true ? ownAcademyPack(createServerClient(), me) : Promise.resolve(null);
     const publishedRead = currentPlan?.status === 'pushed' ? firstPublishedAt(supabase as never, currentPlan) : Promise.resolve(null);
     // Switch native_today_screen: did the reader's own today change since it was published (lib/plans/today-change.ts). Not while an
     // admin views somebody, and not on a day whose workout is a one-day session, which is not of this plan.
@@ -240,6 +242,8 @@ async function handleGET(request: Request) {
       planCoach: await planCoachRead,
       // Additive: true / false, or left out when not known (see `ownPlan` above).
       ...(ownPlan === undefined ? {} : { ownPlan }),
+      // Additive: `{ number, name }`, the reader's own academy pack. Only beside their own week; left out with no pack and when not read.
+      ...await ownPackRead.then((ownPack) => (ownPack ? { ownPack } : {})),
       // Additive, switch native_today_screen: `{ date, changedAt, before }`. Left out when it is off, when nothing changed and when not known.
       ...await todayChangeRead.then((todayChange) => (todayChange ? { todayChange } : {})),
     });
