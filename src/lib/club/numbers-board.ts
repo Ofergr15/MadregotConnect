@@ -5,8 +5,8 @@
  * academy each track. An academy member counts in the academy only, also when they have a pack.
  *
  * All the arithmetic is here, so the app only draws. What is shown beside each other adds up: a group is the sum of its
- * rounded columns, the total is the sum of the groups and of the runners with no pack. Nobody is named: `mine` carries
- * the km of the viewer's own pack or track as bare numbers.
+ * rounded columns, the total is the sum of the groups and of the runners with no pack. Only the podium names anybody, the
+ * three the club board puts first: `mine` carries the km of the viewer's own pack or track as bare numbers.
  */
 import { addDaysToDateStr, weekStartOn, type WeekStartDay } from '@/lib/utils';
 import { km1, kmWhole } from '@/lib/activities/period-totals';
@@ -68,7 +68,14 @@ export function columnOf(a: { academy: boolean; online: boolean; packIndex: numb
   return a.packIndex >= 0 && a.packIndex < COLUMNS.club.length ? COLUMNS.club[a.packIndex] : null;
 }
 
-export interface BoardMember { id: string; column: ColumnKey | null; /** Left the boards: no bar for anybody but themself. */ optedOut: boolean }
+export interface BoardMember {
+  id: string;
+  column: ColumnKey | null;
+  /** Left the boards: no bar for anybody but themself, and never on the podium. */
+  optedOut: boolean;
+  name?: string | null;
+  avatarUrl?: string | null;
+}
 /** One run that counts, `day` being its own wall-clock date. */
 export interface BoardRun { athleteId: string; day: string; meters: number }
 
@@ -159,6 +166,17 @@ export function placeOf(base: BoardBase, viewerId: string | null | undefined): M
     gapKm: ran && above.length ? km1((Math.min(...above) - me.km) * 1000) : null,
     bars: cohort.map((m) => ({ km: m.km, mine: m.id === me.id })).sort((a, b) => b.km - a.km || Number(b.mine) - Number(a.mine)),
   };
+}
+
+export interface PodiumPlace { id: string; name: string; avatarUrl: string | null; column: ColumnKey | null; km: number; rank: number; mine: boolean }
+
+/** The three with the most km. Equal km share a place. Whoever left the boards is not there, for themself either, as on the club board. */
+export function podiumOf(base: BoardBase, viewerId: string | null | undefined): PodiumPlace[] {
+  const ran = base.members.filter((m) => m.km > 0 && !m.optedOut && m.name?.trim());
+  return [...ran].sort((a, b) => b.km - a.km || a.id.localeCompare(b.id)).slice(0, 3).map((m) => ({
+    id: m.id, name: m.name!.trim(), avatarUrl: m.avatarUrl ?? null, column: m.column, km: m.km,
+    rank: ran.filter((o) => o.km > m.km).length + 1, mine: m.id === viewerId,
+  }));
 }
 
 /** The answer of a caller who may not see the club (App Review's account, a U21 youth). */
