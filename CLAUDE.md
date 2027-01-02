@@ -164,6 +164,11 @@ inline — don't. Group 1 = green/fast, 2 = yellow/medium, 3 = orange/slow.
 Coach pace notation: `3:30 (3:40) ((3:50))` — plain = Group 1, single brackets =
 Group 2, double = Group 3.
 
+**The fourth pack (2027-01-02, one only).** A plan still has three lists. With four packs whose goals are all readable and different, the
+slowest runs pack 3's list (`clubPaceGroupOf`), and its own pace is the triple bracket the reader leaves in the step's text,
+`3:40 (3:50) ((4:00)) (((4:10)))`, which every watch prints. In the app its target, and its score, are pack 3's. A fifth pack, or a fourth with no
+goal, makes the packs unclear again. Screens that draw packs 1 to 3 do not draw it.
+
 ### "Did they do the workout" — four engines, not one
 
 A plan day is rarely one thing ("2 km easy, 20 km at 4:25, 8×15 s strides"), so several

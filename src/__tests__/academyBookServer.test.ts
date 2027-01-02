@@ -127,7 +127,7 @@ describe('the club week and the lanes', () => {
       expect(await loadPackReferences(db())).toEqual({ 1: ref(2, 30), 2: ref(2, 35), 3: ref(2, 45) });
     });
 
-    it('two packs, a fourth, a goal that is missing, twice the same or no marathon time: null', async () => {
+    it('two packs, a fifth, a goal that is missing, twice the same or no marathon time: null', async () => {
       pack('a', 'Group 1 - SUB 2:30', 'SUB 2:30'); pack('b', 'Group 2 - SUB 2:35', 'SUB 2:35');
       expect(await loadPackReferences(db())).toBeNull();
       for (const goal of [null, '', 'TBD', 'SUB 2:35', '0:45']) {
@@ -137,7 +137,10 @@ describe('the club week and the lanes', () => {
       }
       pack('c', 'Group 3', 'SUB 2:45');
       expect(await loadPackReferences(db())).not.toBeNull();
+      const three = await loadPackReferences(db());
       pack('d', 'Group 4', 'SUB 3:15');
+      expect(await loadPackReferences(db())).toEqual(three); // the one fourth pack changes nobody's numbers
+      pack('e', 'Group 5', 'SUB 3:30');
       expect(await loadPackReferences(db())).toBeNull();
     });
 
