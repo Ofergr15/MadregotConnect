@@ -5,7 +5,6 @@ import { useTranslations } from 'next-intl';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiHeaders, useApi } from '@/lib/api';
-import { coachCapacityOf } from '@/lib/academy/coach-board';
 import { loadAfter, toggleCoach, type AssignMode } from '@/lib/academy/coach-picker';
 import { initialsOf } from './types';
 import { personMatches } from '@/lib/search/match';
@@ -13,8 +12,8 @@ import { personMatches } from '@/lib/search/match';
 // "שיבוץ מאמנים" — THE coach picker. Every door that chooses a trainee's coaches
 // draws this list: the member card, the quick action, a suggestion's ⋯, adding a
 // club member straight in, the funnel's accept, and the many-trainees sheet. Tick
-// one or more (all equal); each row carries the coach's load after the save, so a
-// shared trainee visibly takes a place on each. A coach can be made right here
+// one or more (all equal); each row says how many trainees the coach
+// has after the save. There is no limit (the owner, 2.1.2027). A coach can be made right here
 // ("+ מאמן נוסף מהמועדון"), which is what makes "several" possible in an academy
 // that has one coach so far. Before migration 135 it is a single choice, and says
 // so (lib/academy/coach-picker.ts).
@@ -73,8 +72,6 @@ export function CoachesPicker({
 }) {
   const t = useTranslations('coachesPicker');
   const num = (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
-  const { data: settingsData } = useApi<{ settings?: unknown }>('/api/academy/settings');
-  const capacity = coachCapacityOf(settingsData?.settings);
 
   // Coaches made right here show at once, before the parent's payload catches up —
   // otherwise the one just added could not be ticked.
@@ -122,7 +119,6 @@ export function CoachesPicker({
   const loads = list.map((c) => (showLoad && typeof c.trainees === 'number'
     ? loadAfter(c.coachId!, c.trainees, sets, value, mode)
     : null));
-  const maxLoad = Math.max(capacity, ...loads.map((l) => l ?? 0));
   const isCurrent = (id: string) => sets.length > 0 && sets.every((s) => s.includes(id));
 
   return (
@@ -139,7 +135,6 @@ export function CoachesPicker({
         {list.map((c, i) => {
           const on = value.includes(c.coachId!);
           const load = loads[i];
-          const free = load === null ? null : Math.max(0, capacity - load);
           return (
             <button
               key={c.coachId}
@@ -153,16 +148,12 @@ export function CoachesPicker({
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[15px] font-semibold text-ink-700" dir="auto">{c.coachName}</span>
                 <span className="block text-xs text-ink-400">
-                  {load !== null && <>{t.rich('loadOf', { load: String(load), capacity: String(capacity), num })}{load === 0 ? t('free') : free === 0 ? t('full') : ''}</>}
+                  {load !== null && <>{t.rich('loadOf', { n: load, num })}</>}
                   {isCurrent(c.coachId!) && <>{load !== null ? ' · ' : ''}{t('currentCoach')}</>}
                 </span>
               </span>
               {c.coachId === recommendedId && !on ? (
                 <span className="shrink-0 rounded-[7px] bg-accent-600/15 px-1.5 py-0.5 text-xs font-black text-accent-900">{t('recommended')}</span>
-              ) : load !== null ? (
-                <span className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-page" aria-hidden>
-                  <i className="block h-full rounded-full bg-brand-600" style={{ width: `${Math.min(100, (load / maxLoad) * 100)}%` }} />
-                </span>
               ) : null}
             </button>
           );

@@ -26,7 +26,7 @@ const groupOptions = (() => {
 
 describe('the v3 form', () => {
   it('draws every pack the form stores, with a tint, and stores the same strings as before', () => {
-    expect(groupOptions).toHaveLength(6);
+    expect(groupOptions).toHaveLength(5); // packs 1 to 4 are the club's (2027-01-02)
     for (const option of groupOptions) {
       const d = GROUP_DISPLAY[option];
       expect(d, `no v3 row for "${option}"`).toBeTruthy();

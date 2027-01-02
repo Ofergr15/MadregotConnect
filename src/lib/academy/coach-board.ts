@@ -1,6 +1,6 @@
 /**
  * The coaches board (אנשים → מאמנים): per coach, how many trainees, how much of the
- * plan they ran, who is not running, and how many of the coach's places are taken.
+ * plan they ran and who is not running. A coach has no limit of trainees (the owner, 2.1.2027), so no board shows free places.
  *
  * Pure — the component draws `buildCoachCards`. The coach list comes from
  * `GET /api/academy/coaches` (who holds the role), and every number about trainees
@@ -10,11 +10,8 @@
 
 import { memberCoachIds, memberHasCoach, type AcademyMember, type AttentionReason } from './members';
 
-/** The places a coach holds when the academy settings do not say. */
-export const DEFAULT_COACH_CAPACITY = 8;
-
 /**
- * Behind or not running: the orange places on the bar, and the "K לא רץ" count.
+ * Behind or not running, and the "K לא רץ" count.
  * `low_adherence` is behind; `inactive` and `no_runs` are not running at all.
  */
 const BEHIND: ReadonlySet<AttentionReason> = new Set(['inactive', 'no_runs', 'low_adherence']);
@@ -33,35 +30,18 @@ export interface CoachCard {
   notRunning: number;
   /** Completed ÷ planned across the caseload; null when nobody had a plan. */
   completionRate: number | null;
-  capacity: number;
-  /** Never negative — an over-capacity coach has 0 free, not −2. */
-  free: number;
-  /** Bar cells, in drawing order: taken-and-fine, then behind, then free. */
-  slots: Array<'filled' | 'behind' | 'free'>;
 }
 
-/** A capacity from settings, or the default for anything that is not a positive whole number. */
-export function coachCapacityOf(settings: unknown): number {
-  const raw = (settings as { coachCapacity?: unknown } | null | undefined)?.coachCapacity;
-  return typeof raw === 'number' && Number.isInteger(raw) && raw > 0 && raw <= 50 ? raw : DEFAULT_COACH_CAPACITY;
-}
-
-export function buildCoachCards(coaches: CoachRef[], members: AcademyMember[], capacity: number): CoachCard[] {
+export function buildCoachCards(coaches: CoachRef[], members: AcademyMember[]): CoachCard[] {
   return coaches.map((c) => {
     const trainees = members
-      // A shared trainee is on each of their coaches' cards, and takes a place on each.
+      // A shared trainee is on each of their coaches' cards.
       .filter((m) => memberHasCoach(m, c.id))
       .sort((a, b) => a.name.localeCompare(b.name));
     const behind = trainees.filter((m) => m.attention.some((r) => BEHIND.has(r))).length;
     const notRunning = trainees.filter((m) => m.attention.some((r) => NOT_RUNNING.has(r))).length;
     const planned = trainees.reduce((s, m) => s + m.plannedCount, 0);
     const done = trainees.reduce((s, m) => s + m.completedCount, 0);
-    const taken = trainees.length;
-    // The bar is as long as the capacity, or as the caseload when it runs over — an
-    // over-full coach shows every trainee, not a bar that silently stops at 8.
-    const cells = Math.max(capacity, taken);
-    const slots: CoachCard['slots'] = Array.from({ length: cells }, (_, i) =>
-      i < taken - behind ? 'filled' : i < taken ? 'behind' : 'free');
     return {
       id: c.id,
       name: c.name,
@@ -70,14 +50,11 @@ export function buildCoachCards(coaches: CoachRef[], members: AcademyMember[], c
       behind,
       notRunning,
       completionRate: planned > 0 ? Math.min(1, done / planned) : null,
-      capacity,
-      free: Math.max(0, capacity - taken),
-      slots,
     };
   });
 }
 
-/** Approved trainees nobody coaches — who "לשבץ אליו" would place. */
+/** Approved trainees nobody coaches. */
 export function unpairedTrainees(members: AcademyMember[]): AcademyMember[] {
   return members
     .filter((m) => memberCoachIds(m).length === 0 && m.approved && m.status !== 'removed')
@@ -102,21 +79,6 @@ export function coachSummaryParts(
 }
 
 /**
- * The one coach "לשבץ אליו" is offered on: the freest (most free places, then fewest
- * trainees, then name). One offer, not one per coach with a gap — the mockup's
- * "ההצעה: Avi Peretz, הפנוי ביותר" — so the board makes a suggestion instead of
- * asking the manager to choose between identical buttons. Null when nobody is
- * unpaired or nobody has room.
- */
-export function suggestedCoachId(cards: Pick<CoachCard, 'id' | 'name' | 'free' | 'trainees'>[], unpaired: number): string | null {
-  if (unpaired <= 0) return null;
-  const open = cards.filter((c) => c.free > 0);
-  if (!open.length) return null;
-  open.sort((a, b) => b.free - a.free || a.trainees.length - b.trainees.length || a.name.localeCompare(b.name));
-  return open[0].id;
-}
-
-/**
  * "להוסיף מתאמן" on a coach card: the trainees that coach could be given — every
  * approved academy trainee they do not already hold. The unpaired first (they are
  * who needs a coach), then by name. Adding keeps a trainee's other coaches.
@@ -128,8 +90,7 @@ export function traineesToAdd(coachId: string, members: AcademyMember[]): Academ
 }
 
 /**
- * The bulk body behind both "add to this coach" buttons on the board ("לשבץ אליו"
- * for the unpaired, "להוסיף מתאמן" for anyone): 'addCoach', never 'coach', so a
+ * The bulk body behind "להוסיף מתאמן" on the board: 'addCoach', never 'coach', so a
  * trainee who already has coaches keeps them.
  */
 export function addToCoachBody(coachId: string, athleteIds: string[], notify = true) {

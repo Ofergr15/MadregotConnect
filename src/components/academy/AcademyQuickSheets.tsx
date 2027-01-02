@@ -6,7 +6,7 @@ import { ArrowLeftRight, Check, ChevronLeft, MessageSquare, Plus, Search, Send, 
 import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
 import { Sheet, Spinner } from '@/components/ui';
-import { freeSeats, recommendCoach, type Suggestion } from '@/lib/academy/suggestions';
+import { recommendCoach, type Suggestion } from '@/lib/academy/suggestions';
 import type { CandidateRow } from '@/lib/academy/funnel';
 import { CoachAssignPanel } from './ManageMembersSheets';
 import type { MessageApproval } from '@/lib/plan-builder/message-approval';
@@ -82,7 +82,7 @@ function Crumbs({ items }: { items: Array<{ label: string; state: 'done' | 'on' 
 export type QuickFlow = 'menu' | 'move';
 
 export function QuickActionSheet({
-  open, onOpenChange, start = 'menu', coachPreset = null, members, coaches, capacity, multiCoach, approval, onDone, onAddTrainee, onNewCoach, onInvite,
+  open, onOpenChange, start = 'menu', coachPreset = null, members, coaches, multiCoach, approval, onDone, onAddTrainee, onNewCoach, onInvite,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -92,7 +92,6 @@ export function QuickActionSheet({
   coachPreset?: string | null;
   members: AcademyMember[];
   coaches: AcademyCoachSummary[];
-  capacity: number;
   /** `false` before migration 135 (one coach per trainee). */
   multiCoach?: boolean;
   approval?: MessageApproval;
@@ -128,7 +127,7 @@ export function QuickActionSheet({
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const startMove = (ids: string[] = []) => { setFlow('move'); setPicked(ids); setStep(ids.length ? 'coach' : 'pick'); setQuery(''); };
 
-  const rec = recommendCoach(coaches.filter((c) => c.coachId), capacity, Math.max(1, picked.length));
+  const rec = recommendCoach(coaches);
   const toCoaches = () => setStep('coach');
   useEffect(() => { if (flow === 'move' && step === 'coach') setRound((n) => n + 1); }, [flow, step]);
 
@@ -248,13 +247,12 @@ function SearchField({ value, onChange, placeholder, autoFocus }: { value: strin
 // ── ⋯ on a suggestion ───────────────────────────────────────────────────────
 
 export function SuggestionSheet({
-  suggestion, onOpenChange, members, coaches, capacity, multiCoach, approval, onDone, onOpenMember, onOpenThread, onOpenDispatch, onSnooze, onDismiss,
+  suggestion, onOpenChange, members, coaches, multiCoach, approval, onDone, onOpenMember, onOpenThread, onOpenDispatch, onSnooze, onDismiss,
 }: {
   suggestion: Suggestion | null;
   onOpenChange: (open: boolean) => void;
   members: AcademyMember[];
   coaches: AcademyCoachSummary[];
-  capacity: number;
   multiCoach?: boolean;
   approval?: MessageApproval;
   onDone: () => void | Promise<void>;
@@ -293,8 +291,7 @@ export function SuggestionSheet({
   const sub = s.kind === 'pair' && suggested
     ? <>{t.rich('suggestedSub', {
         coach: suggested.coachName ?? '',
-        trainees: String(suggested.trainees),
-        capacity: String(capacity),
+        trainees: suggested.trainees,
         num: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
       })}</>
     : s.sub;

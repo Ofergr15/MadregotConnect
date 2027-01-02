@@ -493,7 +493,8 @@ export function rollupBands(members: AcademyMember[], bands: AcademyBand[], pack
   }
   return sortBands(bands).map((b) => {
     const trainees = counts.get(b.id) || 0;
-    return { ...b, trainees, capacity: packCapacity, overCapacity: trainees > packCapacity };
+    // No pack is ever over: there is no limit of trainees (the owner, 2.1.2027). Both fields stay for the app builds that read them.
+    return { ...b, trainees, capacity: packCapacity, overCapacity: false };
   });
 }
 

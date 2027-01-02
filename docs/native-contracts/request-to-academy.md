@@ -5,11 +5,12 @@ manages the academy (super user, admin, or an approver who is the academy manage
 
 | | |
 |---|---|
-| `GET /api/admin/registrations/to-academy` | `{ coaches: [{ id, name }], packs: [{ id, n, name, purpose }], mayOpen }` |
-| `POST /api/admin/registrations/to-academy` | `{ id, coachIds, bandId?, shownEmail? }` → `{ ok, status: 'approved', athleteId, coachName, packName, paired, emailed }` |
+| `GET /api/admin/registrations/to-academy` | `{ coaches: [{ id, name }], packs: [{ id, n, name, purpose, coachId?, injured? }], mayOpen }` |
+| `POST /api/admin/registrations/to-academy` | `{ id, track?, coachIds?, bandId?, keepCoach?, shownEmail? }` → `{ ok, status: 'approved', athleteId, coachName, packName, paired, emailed }` |
 
-- `id`: the request, as in `registrations/approve`. `coachIds`: one or more, a must. `bandId`: an academy pack from the GET, or none for now.
-- `packs`: the levels 4 to 9 (`n`), and packs that staff opened (`n` from 10 on: show `name`, never the number). `purpose`: the line trainees read, or null. `mayOpen`: this caller may open one
+- `track`: `teams` or `online`, asked first: the same rule as in academy-accept-pack.md. ONLINE always needs `coachIds`, and with a `bandId` it is 409 `online_no_pack`.
+- `id`: the request, as in `registrations/approve`. `coachIds`: not needed for a pack that has a coach (that coach is theirs whoever is named); a pack with none and nobody named is 400 `coach_required`. `keepCoach: true`: the coach named here is that pack's from now on. `bandId`: an academy pack from the GET, or none for now.
+- `packs`: the levels 5 to 9 (`n`), and packs that staff opened (`n` from 10 on: show `name`, never the number). `purpose`: the line trainees read, or null. `mayOpen`: this caller may open one
   with `POST /api/academy/packs` (academy-packs.md).
 - They get no club pack, so the club's week never reaches them. The academy's own mail goes, and the coaches are told.
 - Somebody decided first: 200 `{ ok, alreadyHandled }`. Anything that fails puts everything back, and the request waits again.

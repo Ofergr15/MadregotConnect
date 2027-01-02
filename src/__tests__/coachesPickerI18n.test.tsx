@@ -37,7 +37,7 @@ describe('CoachesPicker copy', () => {
 
   it('reads in Hebrew exactly as before the strings moved', () => {
     screen('he');
-    for (const s of ['0 מתוך 8 · פנוי', '8 מתוך 8 · מלא · המאמן היום', 'פנוי · מומלץ', 'בלי מאמן', 'יופיע ב״בלי מאמן״',
+    for (const s of ['עוד אין מתאמנים', '8 מתאמנים · המאמן היום', 'מומלץ', 'בלי מאמן', 'יופיע ב״בלי מאמן״',
       '+ מאמן נוסף מהמועדון']) expect(text()).toContain(s);
     expect(document.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('מאמנים');
     act(() => { fireEvent.click(button('+ מאמן נוסף מהמועדון')); });
@@ -55,7 +55,7 @@ describe('CoachesPicker copy', () => {
 
   it('reads in English', () => {
     screen('en');
-    for (const s of ['0 of 8 · Free', '8 of 8 · Full · Current coach', 'Free · Recommended', 'No coach',
+    for (const s of ['No trainees yet', '8 trainees · Current coach', 'Recommended', 'No coach',
       '+ Another coach from the club']) expect(text()).toContain(s);
     act(() => { fireEvent.click(button('+ Another coach from the club')); });
     for (const s of ['Add as coach', 'Cancel']) expect(text()).toContain(s);
