@@ -7,8 +7,9 @@
  *
  * Pure. The writes are in place-server.ts.
  */
+import { isClubNumber } from './bands';
 import { GROUP_DISPLAY } from './intake-display';
-import type { AcademyTrack } from './online';
+import { chosenTrack, trackFromForm, type AcademyTrack } from './online';
 
 /** The form's own two options, word for word (app/academy-register). */
 export const FOCUS_OF: Record<PlaceTrack, string> = {
@@ -19,7 +20,7 @@ export const FOCUS_OF: Record<PlaceTrack, string> = {
 export type PlaceTrack = 'teams' | 'online';
 export const trackColumn = (t: PlaceTrack): AcademyTrack => (t === 'online' ? 'online' : 'frontal');
 
-/** The form's option of each level, 4 to 9. */
+/** The form's option of each level. 4 is read, for whoever asked before 2.1.2027, and not chosen any more (isClubNumber). */
 export const GROUP_OF: ReadonlyMap<number, string> = new Map(Object.entries(GROUP_DISPLAY).map(([text, d]) => [d.n, text]));
 
 export interface StaffPlace {
@@ -46,6 +47,22 @@ export function staffLevelOf(intake: unknown): number | null {
   return [...GROUP_OF].find(([, option]) => option === said)?.[0] ?? null;
 }
 
+/** The level the person asked for in the form, also after staff chose another. */
+export function askedLevelOf(intake: unknown): number | null {
+  const kept = staffPlaceOf(intake)?.group;
+  const said = kept ? text(kept.form) : intake && typeof intake === 'object' ? text((intake as Intake).group) : null;
+  return [...GROUP_OF].find(([, option]) => option === said)?.[0] ?? null;
+}
+
+const placeTrack = (t: AcademyTrack | null): PlaceTrack | null => t && (t === 'online' ? 'online' : 'teams');
+
+/** The track they asked for in the form, and the one staff chose: on the account (`column`), or on the card of whoever still waits. */
+export function tracksOf(intake: unknown, column?: unknown): { asked: PlaceTrack | null; staff: PlaceTrack | null } {
+  const kept = staffPlaceOf(intake)?.focus;
+  const said = intake && typeof intake === 'object' ? trackFromForm((intake as Intake).focus) : null;
+  return { asked: placeTrack(kept ? trackFromForm(kept.form) : said), staff: placeTrack(chosenTrack(column) ?? (kept ? said : null)) };
+}
+
 /** What is asked for: a missing key is left as it is, null clears. */
 export interface PlaceChange { track?: PlaceTrack | null; level?: number | null }
 
@@ -56,7 +73,7 @@ export function parsePlace(body: { track?: unknown; level?: unknown } | null | u
     out.track = body.track;
   }
   if (body?.level !== undefined) {
-    if (body.level !== null && !(typeof body.level === 'number' && GROUP_OF.has(body.level))) return null;
+    if (body.level !== null && !(typeof body.level === 'number' && GROUP_OF.has(body.level) && !isClubNumber(body.level))) return null;
     out.level = body.level as number | null;
   }
   return Object.keys(out).length ? out : null;

@@ -1,3 +1,4 @@
+import { isClubNumber } from './bands';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
@@ -47,6 +48,8 @@ export async function loadCoachesAndBands(supabase: Db): Promise<{ coaches: Impo
     .map((p) => ({ id: p.id, name: p.name }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const bands = rowsOf<{ id: string; name: string; band_number: number | null }>(bandsRes)
+    // Packs 1 to 4 are the club's: a file that says 4 puts nobody in the academy's old level.
+    .filter((b) => !isClubNumber(b.band_number))
     // By its number: staff may rename a level ("סאב 3:20").
     .map((b) => ({ id: b.id, name: b.name, n: b.band_number ?? null }));
   return { coaches, bands };

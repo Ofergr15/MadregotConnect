@@ -110,8 +110,8 @@ describe('F-01: who is counted', () => {
   });
 });
 
-describe('F-05: the coach load is out of the number the manager set', () => {
-  it.each([[12, 'open'], [1, 'full']] as const)('the setting says %i', async (coachCapacity, state) => {
+describe('a coach is never full (the owner, 2.1.2027); the number still travels for older apps', () => {
+  it.each([[12, 'open'], [1, 'open']] as const)('the setting says %i', async (coachCapacity, state) => {
     mem = createMemoryDb({ schema: {
       athletes: ['id', 'name', 'is_academy', 'approved', 'status', 'role', 'extra_roles', 'availability', 'academy_pause_reason', 'academy_capacity', 'garmin_auth', 'created_at'],
       academy_settings: ['coach_id', 'settings'],
