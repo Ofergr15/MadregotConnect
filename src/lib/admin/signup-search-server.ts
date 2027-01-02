@@ -68,6 +68,9 @@ export async function readSignupPeople(db: Db, scope: SignupSearchScope, now = n
   const phoneOf = (tracks: LeadTrack[], phone: string | null) =>
     (scope.u21 || (scope.academy && tracks.includes('academy')) ? phone : null);
 
+  // The list of requests has no "contacted" of its own; here it is said.
+  const called = new Set(contacts.filter((u) => u.status === 'contacted').map((u) => `u21:${u.id}`));
+
   const people: SignupPerson[] = [];
   const listed = new Set<string>();
   const seen = (l: Lead) => (scope.club && l.tracks.includes('club')) || (scope.academy && l.tracks.includes('academy')) || scope.u21;
@@ -82,7 +85,7 @@ export async function readSignupPeople(db: Db, scope: SignupSearchScope, now = n
     const rows: Row[] = l.athleteIds.flatMap((id) => { const a = byId.get(id); return a ? [a] : []; });
     people.push({
       ref: l.ref, refs: l.refs, name: l.name, track: l.track, tracks: l.tracks,
-      ...signupState({ track: l.track, stage: l.stage, source: l.channel, removed: rows.some((a) => isRemoved({ status: s(a.status) })) }),
+      ...signupState({ track: l.track, stage: l.track === 'u21' && l.stage === 'new' && called.has(l.ref) ? 'contacted' : l.stage, source: l.channel, removed: rows.some((a) => isRemoved({ status: s(a.status) })) }),
       since: l.since, email: l.email, phone: phoneOf(l.tracks, l.phone), athleteId: l.athleteId,
       names: [...new Set([l.name, ...rows.flatMap((a) => s(a.name) ?? [])])], emails: l.emails,
     });

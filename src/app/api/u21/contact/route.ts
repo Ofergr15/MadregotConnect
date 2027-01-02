@@ -7,8 +7,8 @@ export const dynamic = 'force-dynamic';
 
 /**
  * POST /api/u21/contact: leave your details for the U21 track, and the staff phone (switch `u21_contact_only`, off = 404, not read = 503).
- * Public. Body { fullName, phone, birthDate, parentPhone? } and nothing else (400 `unknown_field`). Keeps one row and does nothing more:
- * no account, no athlete, no mail, no push. What was typed is in no log.
+ * Public. Body { fullName, phone, birthDate, parentPhone? } and nothing else (400 `unknown_field`). Keeps one row and tells
+ * admins that it waits, with no detail of it. To the person: no account, no mail, no link. What was typed is in no log.
  */
 export async function POST(request: Request) {
   try {

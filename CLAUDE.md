@@ -819,6 +819,10 @@ Recorded exposure changes, **2026-12-03** (owner approved both):
   "you're in" push can never reach an iPhone. They act only on the caller's own device
   and watch; `/api/device/activities`, `/pending-workouts` and `/deliveries` stay gated.
 
+Recorded staff read, **2026-12-31** (owner decision 31.12): a member's own answer "אין לי Garmin" (`athletes.setup_progress.garmin = 'none'`)
+reaches staff as `garmin: connected | none | missing` on `GET /api/admin/entry-queue`, whose staff gate is unchanged. A full connection is Garmin,
+unless the person said they have none: `garminStanding()` is the one rule. Beside it `connection` (full, or partial and what is left). Contract `docs/native-contracts/garmin-standing.md`.
+
 Recorded staff read, **2026-12-22** (gap 7, flag `survey_by_pack`, club scope, default off; no migration):
 `GET /api/surveys/:id/by-pack` (`requireStaff`; members 403, flag off 404) gives a poll's results per pack:
 members asked, answered and the count per option — **counts only**, no name and no athlete id. Not a widening:
@@ -1191,6 +1195,12 @@ payload is copied. With the database down the mail still goes. The level is read
 "P0 · …" / "P1 · …". (2) `cron/tick` leaves one Sentry log line, `club_counts` (`lib/monitor/club-counts.ts`), every 5 minutes: **counts only**
 (members, joined and active today, Garmin, notifications, sign-ups, iPhone versions), no name, id or address. A field added there goes to an
 outside service: it must stay a number. Pinned by `src/__tests__/clubCounts.test.ts` and `q108PushIdsSentryHook.test.ts`.
+
+Recorded change, **2027-01-01** (owner): a U21 request (`u21_contact_requests`) is a regular request with no way into the app. Admins get a
+push and a mail that name nobody (`lib/u21/contact-notify.ts`), and the rows are in 'פניות' and on the entry queue, **for admins alone**. Staff mark
+`joined` (shown as approved, handled by hand for now: no account, Ofer 2.1). `/api/u21/move` takes a waiting club or academy applicant there and back, **the academy manager and admins**, person
+by person and never by age; `signup_requests.status = 'moved'` is then on no waiting list and cannot be approved. Needs
+`supabase/drafts/u21_joined_and_moves.NOT-RUN.sql`. Contract `docs/native-contracts/u21-contact.md`, pinned by `src/__tests__/u21Moves.test.ts`.
 
 Recorded exposure change, **2027-01-01** (owner's yes 1.1, 08:48; the screen waits behind `native_club_numbers`, **default off**): `GET /api/club/numbers`
 gives any verified member the club's km of a week or a month by pack, academy track and day, and the km of the members of **their own** pack or track as a

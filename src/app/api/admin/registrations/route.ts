@@ -56,7 +56,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const asksOld = lifecycleOn(supabase, auth.user.athleteId);
 
-    const { data: rows, error } = await readAllRows<RequestRow>((from, to) => {
+    const { data: found, error } = await readAllRows<RequestRow>((from, to) => {
       const query = supabase
         .from('signup_requests')
         .select('id, email, group_id, status, created_at, approved_at, approved_by, rejected_at, rejected_by, athlete_id, invite_token');
@@ -77,6 +77,9 @@ export async function GET(request: Request) {
       }
       throw error;
     }
+
+    // 'moved': on the U21 track now, which only admins read (/dashboard/u21-contact).
+    const rows = found?.filter((r) => r.status !== 'moved');
 
     // One read for the group names rather than a nested select: the FK alias for
     // `groups` differs between environments here, and a bad embed fails the whole

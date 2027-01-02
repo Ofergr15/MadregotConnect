@@ -74,7 +74,7 @@ export function SignupResults({ query, shown, empty = null }: { query: string; s
                     <span className="block text-[13px] text-ink-500">
                       <bdi>{h.tracks.map((x) => t(`track_${x}`)).join(' + ')}</bdi>
                       {' · '}
-                      <span className={cn('font-semibold', STATE_CLS[h.state])}>{h.state === 'step' ? t(`step_${h.step}` as never) : t(`state_${h.state}`)}</span>
+                      <span className={cn('font-semibold', STATE_CLS[h.state])}>{h.state === 'step' ? t(`step_${h.step}` as never) : t(h.track === 'u21' && h.state === 'joined' ? 'state_u21Approved' : `state_${h.state}`)}</span>
                       {h.since && <>{' '}<span className="whitespace-nowrap">· {when(h.since)}</span></>}
                     </span>
                     {/* Whole, never cut: a letter typed wrong is why a code does not arrive. */}

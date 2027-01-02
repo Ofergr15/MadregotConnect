@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic';
 /**
  * POST /api/onboarding/setup — the caller's OWN first-run checklist (BUILD-BRIEF gap 5).
  *   { step: 'watch'|'notifications'|'group'|'photo', value }  or  { dismiss: true }
+ *   { step: 'garmin'|'strava', value: 'none' }: "I don't have it" (garminStanding)
  *   → { ok, progress }
  *
  * Self only, from the verified JWT: there is no athlete id in the body to point at

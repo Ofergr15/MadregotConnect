@@ -235,6 +235,24 @@ export async function notifyAdminNewSignupRequest(req: {
   });
 }
 
+/** A new UNDER 21 request. It may be a minor's, so the mail says only that one waits: the details are in the admins' list. */
+export async function notifyAdminNewU21Request(): Promise<SendResult> {
+  const to = await signupMailRecipients();
+  if (!to.length) return ROUTED_TO_NOBODY;
+  return sendEmail({
+    template: 'admin_new_u21_request',
+    to,
+    subject: 'פנייה חדשה ל־UNDER 21',
+    html: renderEmail({
+      eyebrow: 'UNDER 21',
+      title: 'פנייה חדשה מחכה',
+      preheader: 'השאירו פרטים במסלול לצעירים.',
+      paragraphs: ['השאירו פרטים במסלול לצעירים. השם והטלפון נמצאים ברשימה, שפתוחה למנהלי המועדון.'],
+      cta: { label: 'לפתיחת הפנייה', href: openInAppHref(APP_URL, '/dashboard/u21-contact') },
+    }),
+  });
+}
+
 /** One mail for whoever is approved and not in yet: the two reminders, the staff's nudge and the link to the phone (Ofer, 2027-01-01: fewer kinds). */
 const WAY_IN_SUBJECT = 'האפליקציה של מדרגות מחכה לך';
 function wayInHtml(user: { token: string; name?: string | null; appLink?: string }): string {

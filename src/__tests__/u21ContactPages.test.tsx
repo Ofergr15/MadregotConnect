@@ -135,19 +135,33 @@ describe('the form', () => {
 
 describe('the staff\'s list', () => {
   const item = { id: '00000000-0000-4000-8000-000000000001', fullName: 'Noga Example', phone: '0501112222', birthDate: '2010-03-04', age: 16, parentPhone: '0529999999', status: 'open', createdAt: '2026-12-28T10:00:00Z', statusAt: null };
-  it('numbers to call, three marks and no approval', async () => {
+  it('numbers to call, the marks and no approval', async () => {
     answer = () => json({ items: [item], more: false, canMark: true });
     show(<U21ContactRequests />);
     await screen.findByText('Noga Example');
     expect([...document.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['tel:0501112222', 'tel:0529999999']);
     expect(screen.getByText('Noga Example').closest('.ph-no-capture')).toBeTruthy();
     const row = screen.getByText('Noga Example').closest('li')!;
-    expect([...row.querySelectorAll('button')].map((b) => b.textContent)).toEqual([s.mark.contacted, s.mark.not_relevant, s.erase]);
+    expect([...row.querySelectorAll('button')].map((b) => b.textContent)).toEqual([s.mark.joined, s.mark.contacted, s.mark.not_relevant, s.erase]);
     answer = () => json({ item: { ...item, status: 'contacted' } });
-    fireEvent.click(row.querySelector('button')!);
+    fireEvent.click(row.querySelectorAll('button')[1]!);
     await waitFor(() => expect(screen.queryByText('Noga Example')).toBeNull());
     expect(calls[1][0]).toBe(`/api/u21/contact/requests/${item.id}`);
     expect(calls[1][1]).toMatchObject({ method: 'PATCH', body: '{"status":"contacted"}' });
+  });
+  it('on the screen of everybody who waits: nothing when none waits or the list is closed to them', async () => {
+    for (const a of [() => json({ items: [], more: false, canMark: true }), () => json({}, 403)]) {
+      calls = []; answer = a;
+      show(<U21ContactRequests embedded />);
+      await waitFor(() => expect(calls).toHaveLength(1));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(document.body.textContent).toBe('');
+      cleanup();
+    }
+    answer = () => json({ items: [{ ...item, phone: null, birthDate: null, age: null }], more: false, canMark: true });
+    show(<U21ContactRequests embedded />);
+    await screen.findByText('UNDER 21 · 1');
+    expect(screen.getByText(new RegExp(s.noBirthDate))).toBeTruthy();
   });
   it('erases only after a second yes; a failure keeps the row and says so', async () => {
     answer = () => json({ items: [item], more: false, canMark: true });
