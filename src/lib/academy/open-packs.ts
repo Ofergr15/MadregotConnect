@@ -5,6 +5,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { isOpenedPack, levelName } from './bands';
+import { INJURED_KIND, isInjuredBand, keptOutOf, ONLINE_NOT_INJURED } from './injured-band';
 import { isAcademyManager } from './pairing-server';
 import { isRosterTrainee } from './roster-trainee';
 import { coachIdsByTrainee, coachesTrainee, type LegacyCoachRow } from './trainee-coaches';
@@ -75,7 +76,7 @@ const nameTaken = (rows: PackRow[], name: string, except?: PackRow): boolean =>
  * A new pack, empty. `likeId` = the level whose paces it starts with: a pack with no paces of its own sends nothing to a trainee who has no
  * test yet. The number is the next free one from 10 on; two that open at once meet the unique index, and the second takes the next.
  */
-export async function openPack(db: Db, by: string, input: { name: string; purpose: string | null; likeId: string | null }): Promise<PackRow | PackFailure> {
+export async function openPack(db: Db, by: string, input: { name: string; purpose: string | null; likeId: string | null; injured?: boolean }): Promise<PackRow | PackFailure> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const { data, error } = await db.from('academy_bands').select(PACK);
     if (error) throw error;
@@ -88,7 +89,8 @@ export async function openPack(db: Db, by: string, input: { name: string; purpos
     const number = Math.max(FIRST_NUMBER - 1, ...rows.map((r) => r.band_number)) + 1;
     const made = await db.from('academy_bands').insert({
       band_number: number, name: input.name, goal: input.purpose, sort_order: number * 10, active: true,
-      pace_profile: { ...paces, openedBy: by, openedAt: new Date().toISOString() },
+      pace_profile: { ...paces, openedBy: by, openedAt: new Date().toISOString(),
+        ...(input.injured || isInjuredBand({ name: input.name }) ? { kind: INJURED_KIND } : {}) },
     }).select(PACK).single();
     if (!made.error) return made.data as unknown as PackRow;
     if ((made.error as { code?: string }).code !== '23505') throw made.error;
@@ -137,7 +139,8 @@ export async function closePack(db: Db, row: PackRow): Promise<{ closed: true } 
 }
 
 export interface PackAsk { athleteId: string; from: string | null }
-export type PackAdded = { athleteId: string; ok: true } | { athleteId: string; ok: false; code: 'not_yours' | 'not_in_academy' | 'changed' | 'not_saved' };
+type PackRefusal = 'not_yours' | 'not_in_academy' | 'changed' | 'not_saved' | typeof ONLINE_NOT_INJURED;
+export type PackAdded = { athleteId: string; ok: true } | { athleteId: string; ok: false; code: PackRefusal };
 
 /**
  * People into a pack. Each: only somebody this caller may coach (their own trainee, or anybody for whoever runs the academy), only while they
@@ -151,13 +154,15 @@ export async function addToPack(db: Db, caller: VerifiedCaller, packId: string, 
   const people = new Map(((data ?? []) as unknown as Person[]).map((p) => [p.id, p]));
   const manager = isAcademyManager(caller);
   const coaches = manager ? null : await coachIdsByTrainee(db, undefined, [...people.values()] as unknown as LegacyCoachRow[], { orThrow: true });
+  const kept = await keptOutOf(db, packId, [...people.keys()]);
   const one = async ({ athleteId, from }: PackAsk): Promise<PackAdded> => {
-    const no = (code: 'not_yours' | 'not_in_academy' | 'changed' | 'not_saved'): PackAdded => ({ athleteId, ok: false, code });
+    const no = (code: PackRefusal): PackAdded => ({ athleteId, ok: false, code });
     const p = people.get(athleteId);
     // To a coach, somebody who is not theirs and somebody who is not there read the same.
     if (coaches && (!p || !coachesTrainee(coaches, athleteId, caller.athleteId))) return no('not_yours');
     if (!p || !isRosterTrainee(p)) return no('not_in_academy');
     if (p.academy_band_id === packId) return { athleteId, ok: true };
+    if (kept.has(athleteId)) return no(ONLINE_NOT_INJURED);
     if ((p.academy_band_id ?? null) !== from) return no('changed');
     const write = db.from('athletes').update({ academy_band_id: packId }).eq('id', athleteId).eq('coach_id', COACH_ID).eq('is_academy', true);
     const saved = await (from === null ? write.is('academy_band_id', null) : write.eq('academy_band_id', from)).select('id');

@@ -22,7 +22,7 @@ beforeEach(() => {
     { a: { is_academy: true }, b: { is_academy: true }, c: { is_academy: true, academy_coach_id: 'k1' }, x: {}, y: {}, k1: { ...coach, name: 'נועם כהן' }, k2: { ...coach, name: 'שקד לוי' }, boss: { name: 'רותם בר', role: 'academy_manager', group_id: null } },
     {
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'], academy_coach_history: ['id', 'athlete_id', 'coach_id', 'started_on', 'ended_on', 'reason'],
-      academy_slots: ['athlete_id', 'active_to'], academy_bands: ['id', 'name', 'active', 'band_number'], academy_test_invitations: ['id', 'athlete_id', 'status'],
+      academy_slots: ['athlete_id', 'active_to'], academy_bands: ['id', 'name', 'active', 'band_number', 'pace_profile'], academy_test_invitations: ['id', 'athlete_id', 'status'],
       academy_candidates: ['id', 'name', 'email', 'phone', 'source', 'athlete_id', 'invited_at', 'accepted_at', 'archived_at', 'updated_at', 'created_at', 'intake', 'goal'],
     },
   );

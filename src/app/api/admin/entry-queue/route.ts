@@ -13,6 +13,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { readMaintenance } from '@/lib/maintenance';
 import { connectionOf, garminStanding, type SetupProgress } from '@/lib/onboarding/native-setup';
+import { phoneKinds } from '@/lib/onboarding/phone-kind';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
 import {
   entryStage,
@@ -404,6 +405,11 @@ export async function GET(request: Request) {
         ...(requestDeclinedAt ? { requestDeclinedAt } : {}),
       };
     });
+
+    // Which phone whoever did not finish has: an iPhone gets the app, an Android the site. Left out when it was not read.
+    const unfinished = members.filter((m) => m.approved && !m.removed && m.connection?.state === 'partial');
+    const phones = await phoneKinds(supabase, unfinished.map((m) => m.id), (id) => reach?.get(id)?.iphone === true);
+    if (phones) for (const m of unfinished) m.phoneKind = phones.get(m.id);
 
     // ── the applicants who have no athlete row yet (read above, in parallel) ──
     // Two things make a pending signup_request invisible above: no athlete_id, and

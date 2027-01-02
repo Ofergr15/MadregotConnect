@@ -9,7 +9,7 @@ let fails: (q: QueryLog) => boolean = () => false;
 const db = createMemoryDb({
   schema: {
     athletes: ['id', 'coach_id', 'name', 'is_academy', 'status', 'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec', 'academy_intake'],
-    academy_bands: ['id', 'name', 'active'], academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
+    academy_bands: ['id', 'name', 'active', 'pace_profile'], academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
     academy_tests: ['id', 'athlete_id', 'protocol'], workout_deliveries: ['athlete_id'], weekly_plans: ['id', 'athlete_id'],
   },
   fail: (q) => (fails(q) ? { code: '57014', message: 'timeout' } : null),

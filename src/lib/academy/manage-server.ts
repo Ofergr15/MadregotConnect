@@ -17,6 +17,7 @@ import { israelToday } from '@/lib/utils';
 import { errorCode } from '@/lib/errors/swallowed';
 import { canTakeTrainees } from './coaches';
 import { LEFT_REASON, applyAcademyMembership, coachesBeforeLeaving, leaveThread, reasonOnly } from './membership-server';
+import { isInjuredBand, keptOutOf, ONLINE_NOT_INJURED } from './injured-band';
 import { pairLookupError, setPairCoaches, writeCoachPair } from './pairing-server';
 import { traineeCoachMessage } from './coach-change-notify';
 import { coachIdsByTrainee, coachIdsForWrite, coachesOf, hasTraineeCoachesTable, joinHebrewList, traineeIdsOfCoach } from './trainee-coaches';
@@ -290,10 +291,15 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller, opts: { 
     }
   }
   const nameOf = (id: string) => coachNames.get(id) || '';
+  // The pack of the injured takes nobody of ONLINE. Somebody who comes into the academy gets their track back on the way, so they are asked about after it.
+  let injuredPack = false;
+  let keptOut = new Set<string>();
   if (req.bandId && ['band', 'add', 'restore'].includes(req.action)) {
-    const { data: band, error } = await supabase.from('academy_bands').select('id, name, active').eq('id', req.bandId).maybeSingle();
+    const { data: band, error } = await supabase.from('academy_bands').select('id, name, active, pace_profile').eq('id', req.bandId).maybeSingle();
     if (error) return NextResponse.json({ error: 'Academy bands are not available yet' }, { status: 409 });
     if (!band || band.active === false) return NextResponse.json({ error: 'No such band' }, { status: 404 });
+    injuredPack = isInjuredBand(band as { name: string | null; pace_profile: unknown });
+    if (injuredPack && req.action === 'band') keptOut = await keptOutOf(supabase, req.bandId, req.athleteIds);
   }
 
   // "Bring back": the coach they had, when they still coach; otherwise unpaired.
@@ -374,6 +380,7 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller, opts: { 
 
     if (req.action === 'band') {
       if ((row.academy_band_id || null) === req.bandId) { results.push({ athleteId: id, ok: true, unchanged: true }); continue; }
+      if (keptOut.has(id)) { results.push({ athleteId: id, ok: false, error: ONLINE_NOT_INJURED }); continue; }
       const { error } = await supabase.from('athletes').update({ academy_band_id: req.bandId }).eq('id', id).eq('coach_id', COACH_ID);
       if (!error && req.bandId) bandTrainees.push(id);
       results.push({ athleteId: id, ok: !error, ...(error ? { error: 'write_failed' } : {}) });
@@ -440,10 +447,15 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller, opts: { 
       continue;
     }
     const update: Record<string, unknown> = { is_academy: true };
-    if (req.bandId) update.academy_band_id = req.bandId;
+    if (req.bandId && !injuredPack) update.academy_band_id = req.bandId;
     const { error } = await supabase.from('athletes').update(update).eq('id', id).eq('coach_id', COACH_ID);
     if (error) { results.push({ athleteId: id, ok: false, error: 'write_failed' }); continue; }
     await applyAcademyMembership(supabase, id, true);
+    if (req.bandId && injuredPack) {
+      // In the academy either way; without the pack when they are in ONLINE, or when it was not read.
+      const kept = await keptOutOf(supabase, req.bandId, [id]).catch(() => null);
+      if (kept && !kept.size) await supabase.from('athletes').update({ academy_band_id: req.bandId }).eq('id', id).eq('coach_id', COACH_ID);
+    }
     // The trainee is in, but without the coaches that were asked for: everything else about joining still
     // happens, and the answer says what did not. Asking again sets them (above).
     const paired = !startWith.length || await pairNow();

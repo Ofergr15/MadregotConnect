@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { mayCoach } from '@/lib/academy/pairing-server';
+import { keptOutOf, ONLINE_NOT_INJURED } from '@/lib/academy/injured-band';
 import { apiError } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
 import { isCoachingType, setupMissing } from '@/lib/academy/trainee-setup';
@@ -238,6 +239,12 @@ export async function PUT(request: Request) {
       }
       if (!band || (band as { active?: boolean }).active === false) return NextResponse.json({ error: 'No such band', ...(shown ? { code: 'level_inactive' } : {}) }, { status: 400 });
     }
+    const kept = await keptOutOf(db, b.bandId as string | null, [athleteId]).catch((err: unknown) => {
+      console.error('[academy/trainee-setup] track read failed:', errorCode(err));
+      return null;
+    });
+    if (!kept) return NextResponse.json({ error: 'Failed to save' }, { status: 503 });
+    if (kept.size) return NextResponse.json({ error: 'A trainee of ONLINE moves to TEAMS before the pack of the injured', code: ONLINE_NOT_INJURED }, { status: 409 });
     patch.academy_band_id = b.bandId;
   }
   if (b && 'baseline' in b) {

@@ -6,6 +6,7 @@ import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { MIN_PACE_SEC_PER_KM, MAX_PACE_SEC_PER_KM } from '@/lib/academy/repace';
 import { analyzeTest, draftSummary, recommendBand } from '@/lib/academy/testAnalysis';
 import { thresholdPaceSec } from '@/lib/academy/tests';
+import { keptOutOf, ONLINE_NOT_INJURED } from '@/lib/academy/injured-band';
 import type { AcademyBand } from '@/lib/academy/bands';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
@@ -359,6 +360,9 @@ export async function POST(request: Request) {
         .from('academy_bands').select('id, active').eq('id', bandId).maybeSingle();
       if (bandError) throw bandError;
       if (!band?.active) return NextResponse.json({ error: 'Unknown band' }, { status: 400 });
+      if ((await keptOutOf(supabase, bandId, [String(test.athlete_id)])).size) {
+        return NextResponse.json({ error: 'A trainee of ONLINE moves to TEAMS before the pack of the injured', code: ONLINE_NOT_INJURED }, { status: 409 });
+      }
     }
 
     const { data: bandRows, error: bandsError } = await supabase

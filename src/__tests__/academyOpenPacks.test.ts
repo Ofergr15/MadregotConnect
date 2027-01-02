@@ -29,7 +29,7 @@ beforeEach(() => {
     schema: {
       feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
       groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
-      athletes: ['id', 'coach_id', 'name', 'email', 'group_id', 'status', 'approved', 'is_academy', 'role', 'extra_roles', 'is_super_user', 'is_test_account', 'academy_coach_id', 'academy_band_id',
+      athletes: ['id', 'coach_id', 'name', 'email', 'group_id', 'status', 'approved', 'is_academy', 'role', 'extra_roles', 'is_super_user', 'is_test_account', 'academy_coach_id', 'academy_band_id', 'academy_track', 'academy_joined_on',
         'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'birth_date', 'is_youth'],
       academy_bands: ['id', 'band_number', 'name', 'goal', 'pace_profile', 'sort_order', 'active', 'updated_at'],
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
@@ -170,4 +170,47 @@ it('its number is not read as a level: no lane, no recommendation, no "nearer" l
   expect(recommendBand(250, [b(10, 250), b(4, 240)]).band?.bandNumber).toBe(4);
   expect(bandCheck(250, 'b10', [b(4, 250), b(10, 250)])).toEqual({ kind: 'noRanges', bandNumber: 10 });
   expect(bandCheck(250, 'b4', [b(10, 250), b(4, 240)])).toEqual({ kind: 'inRange', bandNumber: 4 });
+});
+
+describe('the pack of the injured takes nobody of ONLINE', () => {
+  const online = (pid: string) => { person(pid).academy_track = 'online'; };
+  const codes = (b: Row) => b.people.map((p: Row) => p.code ?? 'ok');
+
+  it('opened with people: TEAMS and whoever has no track go in, ONLINE stays where they were', async () => {
+    as('academy_manager'); online(MINE); person(OTHERS).academy_track = 'frontal';
+    const { body } = await open({ name: 'חוזרים לרוץ', injured: true, people: [{ athleteId: MINE, from: B4 }, { athleteId: OTHERS, from: null }, { athleteId: MINE_TOO, from: null }] });
+    expect(codes(body)).toEqual(['online_not_injured', 'ok', 'ok']);
+    expect(person(MINE).academy_band_id).toBe(B4);
+  });
+
+  it('a new name does not open it, and after TEAMS they go in', async () => {
+    as('academy_manager'); online(MINE);
+    const pack = (await open({ name: 'פצועים' })).body.pack.id;
+    expect((await call('PATCH', `/${pack}`, { name: 'חוזרים' })).status).toBe(200);
+    const ask = () => call('POST', `/${pack}/people`, { people: [{ athleteId: MINE, from: B4 }] });
+    expect(codes((await ask()).body)).toEqual(['online_not_injured']);
+    person(MINE).academy_track = 'frontal';
+    expect(codes((await ask()).body)).toEqual(['ok']);
+  });
+
+  it('a pack that is not of the injured takes ONLINE as before, and the page says both', async () => {
+    as('academy_manager'); online(MINE);
+    expect(codes((await open({ people: [{ athleteId: MINE, from: B4 }] })).body)).toEqual(['ok']);
+    await open({ name: 'פצועים' });
+    const { academy } = await page();
+    expect(academy.bands.filter((b: Row) => b.injured).map((b: Row) => b.name)).toEqual(['פצועים']);
+    expect(academy.members.filter((m: Row) => m.academyTrack).map((m: Row) => m.athleteId)).toEqual([MINE]);
+  });
+
+  it('the one move and the move of several answer the same', async () => {
+    as('academy_manager'); online(MINE);
+    const pack = (await open({ name: 'פצועים' })).body.pack.id;
+    const send = (method: string, mod: any, body: Row) => mod[method](new Request('http://x/api', { method, headers: { authorization: 'Bearer t' }, body: JSON.stringify(body) }));
+    const one: Response = await send('PUT', await import('@/app/api/academy/trainee-setup/route'), { athleteId: MINE, bandId: pack, fromBandId: B4 });
+    expect([one.status, (await one.json()).code]).toEqual([409, 'online_not_injured']);
+    const many: Response = await send('POST', await import('@/app/api/academy/members/bulk/route'), { athleteIds: [MINE, OTHERS], action: 'band', bandId: pack });
+    const mj = await many.json(); if (!mj.results) throw new Error(JSON.stringify(mj));
+    expect(mj.results.map((r: Row) => r.error ?? 'ok')).toEqual(['online_not_injured', 'ok']);
+    expect([person(MINE).academy_band_id, person(OTHERS).academy_band_id]).toEqual([B4, pack]);
+  });
 });
