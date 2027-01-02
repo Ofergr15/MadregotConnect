@@ -92,7 +92,8 @@ it('Garmin: the same questions, the same rows, the same answers as before', asyn
   expect(sha).toBe(GOLDEN);
 });
 
-const GOLDEN_RACE = '283a3ae34be0b1ab';
+// 2.1: only the mark of the words (lib/garmin/watch-text) went from 3 to 4.
+const GOLDEN_RACE = '02fae9662e952ec9';
 it('Garmin: a race and the week beside it, and who keeps a day, are as before', async () => {
   me = 'h';
   Object.assign(w.tables.athletes[0], { id: me, name: me, garmin_auth: { t: 1 } });

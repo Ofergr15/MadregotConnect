@@ -2,6 +2,7 @@ import type { GroupPace, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { watchStepText } from '@/lib/garmin/converter';
 import type { StoredPaceProfile } from '@/lib/garmin/types';
 import type { EarlierWords } from '@/lib/garmin/watch-text';
+import { asOnWatch } from '@/lib/plans/lap-waits';
 import { samePace } from '@/lib/plans/group-pace-text';
 import type { PaceGroupKey } from '@/lib/plans/pace-group';
 
@@ -51,5 +52,7 @@ function setStep(step: WorkoutStep, sent: SentStep | undefined, pack: PaceGroupK
 /** `workout` as this pack would be sent it now, with the other packs' paces of `sent` (a delivery's workout_data). */
 export function withSentPacks(workout: ParsedWorkout, sent: unknown, pack: PaceGroupKey, profile: StoredPaceProfile, words?: EarlierWords): ParsedWorkout {
   const steps = (sent as { workoutSegments?: Array<{ workoutSteps?: SentStep[] }> } | null)?.workoutSegments?.[0]?.workoutSteps;
-  return Array.isArray(steps) ? { ...workout, steps: workout.steps.map((s, i) => setStep(s, steps[i], pack, profile, words)) } : workout;
+  if (!Array.isArray(steps)) return workout;
+  const own = asOnWatch(workout, !!words);
+  return { ...own, steps: own.steps.map((s, i) => setStep(s, steps[i], pack, profile, words)) };
 }

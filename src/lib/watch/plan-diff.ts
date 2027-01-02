@@ -81,6 +81,7 @@ export function planNow(rows: PlanRow[], planId: string, athleteId: string): { r
 const plainStep = (s: WorkoutStep): WorkoutStep => {
   const rest = { ...s };
   delete rest.groupPaces;
+  delete rest.waits;
   if (rest.repeatSteps) rest.repeatSteps = rest.repeatSteps.map(plainStep);
   return rest;
 };

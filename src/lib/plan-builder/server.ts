@@ -9,6 +9,7 @@ import { unreadableFile } from '@/lib/ai/media-type';
 import type { ParsedWeeklyPlan, ParsedWorkout } from '@/lib/ai/types';
 import { normalizeParsedWorkouts, normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
+import { markWaits } from '@/lib/plans/lap-waits';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { badDayBody, settleDays } from '@/lib/plans/bad-day';
 import { NOT_IN_PACE_GROUP, clubPaceGroupOf, type PaceGroupKey, type PaceGroupSource } from '@/lib/plans/pace-group';
@@ -1673,7 +1674,7 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], see
   const alone = own ? splitIntoGroups({ workouts, packWeeks: own }) : null;
   const weekOf = (a: { pack?: PaceGroupKey | null }) => {
     const pack = a.pack ?? 'group2';
-    return !packs ? workouts : own?.[Number(pack.slice(-1)) as GroupNo] ? alone![pack].workouts : withGroupPaces(packs[pack].workouts, packs);
+    return !packs ? workouts : own?.[Number(pack.slice(-1)) as GroupNo] ? markWaits(alone![pack].workouts) : withGroupPaces(packs[pack].workouts, packs);
   };
   const queue = [...athletes];
   let gone = false;

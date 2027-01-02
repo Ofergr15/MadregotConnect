@@ -7,14 +7,14 @@
 
 /** The key in workout_data. lib/watch/changes and withoutAccountMark leave it out of a comparison. */
 export const WATCH_TEXT = 'watchText';
-const NOW = 3;
+const NOW = 4;
 
 /**
  * The words of an earlier version. 'before': no mark. 'second': mark 2, where any time in a note hid the effort's word,
- * and "מרתוני" and "ספי" did not count as saying it.
+ * and "מרתוני" and "ספי" did not count as saying it. 'third': mark 3, before a club workout waited for the lap button (lib/plans/lap-waits).
  */
-export type EarlierWords = 'before' | 'second';
-export const EARLIER_WORDS: readonly EarlierWords[] = ['second', 'before'];
+export type EarlierWords = 'before' | 'second' | 'third';
+export const EARLIER_WORDS: readonly EarlierWords[] = ['third', 'second', 'before'];
 
 export const withTextMark = <T extends object>(workout: T): T => ({ ...workout, [WATCH_TEXT]: NOW });
 
@@ -23,5 +23,5 @@ export function isWhatWasSent(build: (text?: EarlierWords) => unknown, sent: unk
   if (same(build(), sent)) return true;
   const mark = (sent as Record<string, unknown> | null)?.[WATCH_TEXT];
   if (mark === NOW) return false;
-  return same(build(mark === 2 ? 'second' : 'before'), sent);
+  return same(build(mark === 3 ? 'third' : mark === 2 ? 'second' : 'before'), sent);
 }

@@ -171,6 +171,10 @@ export interface WorkoutStep {
    * pace, not just the runner's own. Never stored on a plan.
    */
   groupPaces?: [GroupPace, GroupPace, GroupPace];
+  /** It ends at the lap button on a watch (lib/plans/lap-waits.ts). Like `groupPaces`, only on the way to a watch and never stored. */
+  waits?: true;
+  /** What is done until that press, in words: "2 ק״מ, עד לחיצה". On the watch's own steps alone. */
+  until?: string;
   notes?: string;
   repeatCount?: number;
   repeatSteps?: WorkoutStep[];

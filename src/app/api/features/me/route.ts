@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { APP_DEFAULT_ON, CLOSED_FEATURES, defaultReaches, FEATURES, FEATURE_KEYS, OFFERED_FEATURE_KEYS, isAdminOnlyFeature, SERVER_READ_FEATURES } from '@/lib/features/flags';
 import { featureResolutions } from '@/lib/features/server';
 import { allowedScopeTypes } from '@/lib/features/flags';
+import { callingAppBuild, heldForBuild } from '@/lib/features/app-build';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,13 +36,14 @@ export async function GET(request: Request) {
   const resolved = caller.athleteId ? await featureResolutions(FEATURE_KEYS, caller.athleteId, db, (failed) => { unread = true; readFailed = failed; }) : null;
   const dbMs = performance.now() - t0;
   const features: Record<string, boolean> = {};
+  const build = callingAppBuild(request.headers.get('user-agent'));
   // A staff switch that is on by DEFAULT is on only for the people its screen is for (DEFAULT_AUDIENCE); a row decides as is.
   for (const f of FEATURE_KEYS) {
     if (CLOSED_FEATURES.includes(f)) { features[f] = false; continue; }
     const r = resolved?.[f];
     // The app's own kill switches (S33): off only when a row says so, never because a read failed.
     if (!r?.source && APP_DEFAULT_ON.includes(f)) { features[f] = true; continue; }
-    features[f] = !!r?.enabled && (!!r.source || defaultReaches(f, caller));
+    features[f] = !!r?.enabled && (!!r.source || defaultReaches(f, caller)) && !heldForBuild(f, r.source, build);
   }
   // The site waits with a shared picture while this one is not known (lib/share/full-route.ts), so "not read" is not "off".
   // The same for what it tells PostHog (lib/analytics/identity.ts): not known = by id only. These two only: every other key keeps its fallback.

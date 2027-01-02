@@ -3,6 +3,7 @@ import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import type { StoredPaceProfile } from '@/lib/garmin/types';
 import { getPaceForZone } from '@/lib/garmin/pace';
 import type { EarlierWords } from '@/lib/garmin/watch-text';
+import { asOnWatch } from '@/lib/plans/lap-waits';
 import { buildStepDescription, heartRateText, watchName } from '@/lib/garmin/converter';
 
 /**
@@ -259,7 +260,7 @@ export function hashWatchWorkout(workout: Omit<WatchWorkoutV1, 'hash'> | WatchWo
 export function serializeWatchWorkout(workout: ParsedWorkout, opts: SerializeOptions = {}): WatchWorkoutV1 {
   const warnings = new Set<WatchWarning>();
   const warn = (w: WatchWarning) => warnings.add(w);
-  const steps = Array.isArray(workout.steps) ? workout.steps : [];
+  const steps = Array.isArray(workout.steps) ? asOnWatch(workout, !!opts.text).steps : [];
 
   let warmup: WatchStepV1 | null = null;
   let cooldown: WatchStepV1 | null = null;

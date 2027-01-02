@@ -172,6 +172,11 @@ goal, makes the packs unclear again. It is pack 4 by name and colour (teal) ever
 through `listOfIndex()`, never `index + 1`: a fourth list does not exist. What is sent to pack 3 alone reaches pack 4 too. The academy manager may
 move people to it like to the other packs. The plan's own editor and tables keep three columns. Pinned by `src/__tests__/fourthPackEverywhere.test.ts`.
 
+**Where a club workout waits for the lap button (owner, 2027-01-02).** The 2 km to the stairs that open a workout, and the last stride before a set, end
+when the runner presses, on Garmin and Apple. The stored plan keeps "2 ק״מ" and "3 × 20 שנ׳": `markWaits` (`lib/plans/lap-waits.ts`) says it inside
+`withGroupPaces`, and the converters build it. Anything that compares a workout with what was sent must start from `withGroupPaces` / `packWeekForWatch`,
+or from `markWaits`. A trainee's own week and the scores are not touched. Pinned by `lapWaits.test.ts`.
+
 ### "Did they do the workout" — four engines, not one
 
 A plan day is rarely one thing ("2 km easy, 20 km at 4:25, 8×15 s strides"), so several
