@@ -118,6 +118,9 @@ const ROWS: GateRow[] = [
   ['GET', 'admin/registrations', 'approver', 200],
   ['POST', 'admin/registrations/approve', 'approver', 400],
   ['POST', 'admin/registrations/resend', 'approver', 400],
+  // Approves requests AND manages the academy: of these roles only the super user is both.
+  ['GET', 'admin/registrations/to-academy', 'super', 'any'],
+  ['POST', 'admin/registrations/to-academy', 'super', 400],
   ['GET', 'admin/scheduled-composer', 'staff', 200],
   ['POST', 'admin/scheduled-composer', 'admin', 400],
   ['PATCH', 'admin/scheduled-composer/[id]', 'admin', 404],

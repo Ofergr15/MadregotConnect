@@ -53,7 +53,7 @@ beforeEach(() => {
 
 describe('view-as is enforced server-side on the manager write routes', () => {
   const WRITES = ['/api/events', '/api/events/00000000-0000-4000-8000-0000000000e1', '/api/admin/approve',
-    '/api/admin/registrations/approve', '/api/admin/publish/message', '/api/club-updates', '/api/club-updates/topics',
+    '/api/admin/registrations/approve', '/api/admin/registrations/to-academy', '/api/admin/publish/message', '/api/club-updates', '/api/club-updates/topics',
     '/api/admin/roles', '/api/admin/people/delete'];
   it('every manager write path refuses POST/PATCH/DELETE while viewing as a member', async () => {
     for (const path of WRITES) for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {

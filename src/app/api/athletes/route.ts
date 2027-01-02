@@ -347,16 +347,23 @@ export async function PUT(request: Request) {
         : null;
       if (saved?.state === 'failed') throw saved.error;
       if (saved?.state === 'meanwhile') return movedMeanwhile();
-      // The same move sent again (a retry, a second tap) writes nothing and tells nobody. It is one UPDATE
-      // that matches only while this move is not waiting yet: of two at once, the database lets one match.
+      // The same move sent again (a retry, a second tap) writes nothing and tells nobody. Each UPDATE below
+      // matches only while this move is not waiting yet: of two at once, the database lets one match.
       const write = () => supabase
         .from('athletes')
         .update({ pending_group_id: groupId, pending_group_from: from })
         .eq('id', id)
         .eq('coach_id', DEMO_COACH_ID);
-      const { data: written, error } = saved ? { data: saved.state === 'saved' ? [{ id }] : [], error: null } : await (groupId
-        ? write().or(`pending_group_id.is.null,pending_group_id.neq.${groupId},pending_group_from.is.null`)
-        : write()).select('id');
+      // Plain conditions, tried in turn, and not one `.or()`: that is run again on the row handed back, where the move already waits (see NOT_REMOVED).
+      const tries = groupId
+        ? [() => write().is('pending_group_id', null), () => write().neq('pending_group_id', groupId), () => write().is('pending_group_from', null)]
+        : [write];
+      let written: Array<{ id: string }> | null = saved?.state === 'saved' ? [{ id }] : [];
+      let error: { message: string } | null = null;
+      for (const attempt of saved ? [] : tries) {
+        ({ data: written, error } = await attempt().select('id'));
+        if (error || written?.length) break;
+      }
       if (error) throw error;
       if (groupId && !written?.length) {
         const { data: now, error: nowError } = await supabase

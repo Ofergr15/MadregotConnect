@@ -15,7 +15,7 @@ import {
 describe('what the trainee reads', () => {
   it('2 · after the form: the same receipt as everybody, no intro call promised', () => {
     const { html } = academyFormReceivedEmail({ name: 'יוסי' });
-    expect(html).toContain('הבקשה שלך אצלנו');
+    expect(html).toContain('הבקשה שלך מחכה עכשיו לאישור של מנהל. אחרי האישור יגיע עוד מייל');
     expect(html).not.toContain('שיחת היכרות');
   });
   it('3 · approved: the install mail, the same one for an existing trainee', () => {

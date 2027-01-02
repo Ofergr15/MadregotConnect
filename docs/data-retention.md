@@ -169,7 +169,7 @@ the request and leaves the rest.
 
 With `self_delete_everything` on (off today), a self-delete also takes the rest, before the login goes (`src/lib/account/self-erase/`).
 A step that fails, or 30 seconds that are over, stops the deletion with the login alive, and asking again carries on.
-Chats (`run_meetup_messages`, `ai_coach_messages`, the words on `workout_shares`) are not in this list: they go only with `SELF_DELETE_CHATS=on`, see above.
+Chats (`run_meetup_messages`, `ai_coach_messages`, `member_messages`, the words on `workout_shares`) are not in this list: they go only with `SELF_DELETE_CHATS=on`, see above.
 
 | what | after a self-delete with the switch on |
 |---|---|

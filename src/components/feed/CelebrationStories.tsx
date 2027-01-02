@@ -96,7 +96,7 @@ export function ClubCircle({ unseen, hint, hand, onOpen, label, photos }: { unse
         {hand && <span aria-hidden className="chand">👆</span>}
         <span className="block rounded-full border-[3px] border-card bg-white">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/logo.png" alt="" className="h-[54px] w-[54px] rounded-full object-contain p-1" />
+          <img src="/images/icon-192.png" alt="" className="h-[54px] w-[54px] rounded-full object-cover" />
         </span>
         {/* New photos from the session: said on the circle itself (Ofer, 2026-10-23). */}
         {photos && <span aria-hidden className="absolute -bottom-0.5 -start-0.5 grid h-6 w-6 place-items-center rounded-full border-2 border-card bg-brand-600 text-[12px]">📸</span>}
@@ -427,7 +427,7 @@ export function CelebrationStories({ onComment }: { onComment: (item: FeedItem) 
               <div key={m.id} className="slide w-full shrink-0 px-6 pb-2 pt-3 text-center">
                 <span className="cring brand mx-auto block h-[84px] w-[84px] rounded-full p-[3px]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/images/logo.png" alt="" className="block h-full w-full rounded-full border-[3px] border-card bg-white object-contain p-1" />
+                  <img src="/images/icon-192.png" alt="" className="block h-full w-full rounded-full border-[3px] border-card bg-white object-cover" />
                 </span>
                 <h3 dir="rtl" className="mt-3 text-[20px] font-black leading-tight text-ink-900">{m.title}</h3>
                 {m.text && <p dir="rtl" className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-ink-700">{m.text}</p>}

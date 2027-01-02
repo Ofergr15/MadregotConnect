@@ -678,7 +678,7 @@ async function gradeRuns(
       // reading "—" on a scrolling feed is noise; the run's own detail explains
       // which it was and why.
       const noPaces = watchHadNoPaces({ watched, paceBandMin: verdict.paceBandMin, scopeSource: paceScope?.source });
-      inside?.every.set(row.id, { verdict: { ...verdict, ...togetherFacts(pieces), ...(noPaces ? { status: 'ungraded' as const, score: null, direction: 'unknown' as const } : {}) }, planned, lane, laneSource, efforts, laps: allLaps });
+      inside?.every.set(row.id, { verdict: { ...verdict, ...togetherFacts(pieces), ...(noPaces ? { status: 'ungraded' as const, score: null, direction: 'unknown' as const } : {}) }, planned, lane, laneSource, efforts, laps: allLaps, watched, paceSec: tolerances.paceSec, ownPlan: !!indiv });
       if (verdict.status !== 'graded') continue;
       if (asRunPage && pageShowsNoScore({
         planned, dayPlans: workoutsFor(parsed, cacheKey, lane, race).filter(w => w.dayOfWeek === dayOfWeek), dayOfWeek,

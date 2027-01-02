@@ -13,6 +13,7 @@ import type { WeekBoard } from '@/lib/academy/week-board';
 import { Bell, GraduationCap } from 'lucide-react';
 import { EmptyState, LoadError, PartialNote } from '@/components/ui';
 import { OpenPolls } from '@/components/home/OpenPolls';
+import { ShelterButton } from '@/components/shelter/ShelterButton';
 import { SetupPill } from '@/components/onboarding/SetupPill';
 import { isViewingPerson } from '@/lib/view-as-person';
 import { useHideShellHeader } from '@/lib/shell-chrome';
@@ -116,6 +117,7 @@ export function TraineeToday({ athleteId, firstName, academyOnly = false }: {
   const header = (
     <div className={cn('flex items-center gap-2', !viewingAs && TOP_BAR)}>
       <h1 className="min-w-0 flex-1 truncate text-[21px] font-black text-ink-900">{t.rich(`greeting.${greeting}`, { ...RICH, name })}</h1>
+      {!viewingAs && <ShelterButton className="md:hidden" />}
       {!viewingAs && <SetupPill className="md:hidden" />}
       <Link
         href={academyThreadUrl({ recipientIsStaff: false, traineeId: athleteId })}

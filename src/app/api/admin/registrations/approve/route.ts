@@ -342,7 +342,7 @@ export async function POST(request: Request) {
         const row = (v: Record<string, unknown>) => supabase.from('athletes').update(v).eq('id', existing!.id);
         // First on the condition that they are not approved yet, so that it is known whether this request let them in
         // (/api/admin/approve may have, a moment ago). If not, the same write without the condition.
-        const letIn = await writeDated(values, (v) => row(v).or('approved.is.null,approved.eq.false').select('id'));
+        const letIn = await writeDated(values, (v) => row(v).not('approved', 'is', true).select('id'));
         if (letIn.error) throw letIn.error;
         const thisLetThemIn = !!letIn.data?.length;
         if (!thisLetThemIn) {

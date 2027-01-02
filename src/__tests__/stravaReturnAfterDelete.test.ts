@@ -15,6 +15,8 @@ const COLUMNS = ['id', 'name', 'email', 'role', 'status', 'approved', 'created_a
   'strava_enabled', 'data_source', 'avatar_url', 'coach_id', 'invite_token', 'onboarding_status', 'strava_connected_at'];
 let db = createMemoryDb({ schema: {} });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+// The sign-up as it was: a stranger from Strava gets a waiting row (with the one form on, they are sent to /register and nothing is written).
+vi.mock('@/lib/join/signup-flow-server', () => ({ signupFlowSwitches: async () => ({ on: false, u21: false }) }));
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => db.client }));
 const sessions: Array<{ email: string; athlete_id: string }> = [];
 vi.mock('@/lib/auth/synthetic-session', () => ({

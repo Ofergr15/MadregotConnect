@@ -343,7 +343,8 @@ describe('sending the form', () => {
     expect(readJoiner(rows()[0].intake)).toMatchObject({ birthDate: '1994-03-14', guardianPhone: null });
     expect(sent.map((m) => m.template)).toEqual(['login_code', 'admin_new_signup_request', 'registration_received']);
     expect(pushed).toEqual([expect.objectContaining({ kind: 'signup_request', approversOnly: true })]);
-    expect(JSON.stringify([r, sent, pushed.map((p) => p.copy('he'))])).not.toMatch(/1994|birth|guardian/);
+    // The year on its own: a random six-digit sign-in code such as 199474 holds the same four digits.
+    expect(JSON.stringify([r, sent, pushed.map((p) => p.copy('he'))])).not.toMatch(/(?<!\d)1994(?!\d)|birth|guardian/);
   });
   it('the proof makes one request: again gives the same one, and after the decision it is over', async () => {
     const { proof } = await verified();
@@ -656,7 +657,7 @@ const READERS = [
   'app/api/admin/join-requests/route.ts',
   'app/api/onboarding/heard/route.ts',
   'app/api/public/signup/status/route.ts',
-  'lib/academy/place-server.ts',
+  'lib/academy/from-request.ts', 'lib/academy/place-server.ts',
   'lib/account/leftovers.ts', 'lib/auth/apple-signup.ts', 'lib/auth/member-password.ts', 'lib/auth/one-account.ts',
   'lib/join-flow/erase.ts',
   'lib/join-flow/person.ts',

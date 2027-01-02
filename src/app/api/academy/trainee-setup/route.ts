@@ -126,7 +126,7 @@ export async function GET(request: Request) {
   const db = createServerClient();
   const [{ data: a, error: aErr }, { data: bands, error: bandsErr }, { data: card, error: cardErr }, { data: tests, error: testsErr }] = await Promise.all([
     db.from('athletes').select('id, name, academy_intake, academy_band_id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle(),
-    db.from('academy_bands').select('id, name, active, pace_profile').eq('active', true).order('name'),
+    db.from('academy_bands').select('id, name, active, pace_profile').eq('active', true).order('band_number'),
     db.from('academy_candidates').select('id').eq('athlete_id', athleteId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
     db.from('academy_tests').select('test_date, protocol, status, excluded_reason, duration_sec, distance_m, notes').eq('athlete_id', athleteId).order('test_date', { ascending: false }).limit(20),
   ]);

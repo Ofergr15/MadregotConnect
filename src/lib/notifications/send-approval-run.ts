@@ -10,11 +10,11 @@ import { sendApprovalAskCopy } from '@/lib/notifications/catalog';
 import { QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
 import { isPeopleNotRead } from '@/lib/notifications/people-not-read';
 import { nextRecurrence } from '@/lib/notifications/scheduling';
-import { REMINDER_KIND } from '@/lib/survey-reminders';
+import { isReminderKind, reminderPeople, reminderWho } from '@/lib/survey-reminders';
 import { claimApproved, isOut, recordedBy, wentOut } from '@/lib/plan-builder/week-told';
 import { ACADEMY_REMINDER_KINDS } from '@/lib/academy/testReminders';
 import { stillSo } from '@/lib/notifications/send-approval-still';
-import { SURVEY_REMIND_BODY } from '@/lib/notifications/copy';
+import { surveyReminderBody } from '@/lib/notifications/copy';
 import { surveyAudienceIds } from '@/lib/surveys';
 import { pushKindName } from '@/lib/notifications/kind-names';
 import {
@@ -63,11 +63,11 @@ const rowHash = (n: DueRow) => createHash('sha256').update(JSON.stringify(rowRul
 
 async function rowPeople(db: Db, n: DueRow): Promise<string[]> {
   const ids = await surveyAudienceIds(db, n.audience_type, n.audience_id, { orThrow: true });
-  if (n.kind !== REMINDER_KIND || !n.survey_id) return ids;
+  if (!isReminderKind(n.kind) || !n.survey_id) return ids;
   const { data, error } = await db.from('survey_responses').select('athlete_id').eq('survey_id', n.survey_id);
   if (error) throw error;
   const answered = new Set((data ?? []).map((r: { athlete_id: string }) => r.athlete_id));
-  return ids.filter((id) => !answered.has(id));
+  return reminderPeople(reminderWho(n.kind), ids, answered);
 }
 
 async function askRows(db: Db, held: HeldRow[], now: number): Promise<void> {
@@ -84,7 +84,7 @@ async function askRows(db: Db, held: HeldRow[], now: number): Promise<void> {
     try {
       // The people are read only for a row nobody was asked about: the question keeps the counts it was asked with.
       const texts = await Promise.all(rows.map(async (n) => ({
-        title: n.title_he ?? '', body: n.body_he ?? '', titleEn: n.title_en, bodyEn: n.kind === REMINDER_KIND ? SURVEY_REMIND_BODY.en : n.body_en, sameHash: rowHash(n), ref: n.id,
+        title: n.title_he ?? '', body: n.body_he ?? '', titleEn: n.title_en, bodyEn: isReminderKind(n.kind) ? surveyReminderBody(n.body_he ?? '', 'en') : n.body_en, sameHash: rowHash(n), ref: n.id,
         ids: held.some((r) => r.held.texts.some((t) => t.hash === rowHash(n)) && r.held.state !== 'changed') ? [] : await rowPeople(db, n),
       })));
       const known = held.filter((r) => r.held.group === group);

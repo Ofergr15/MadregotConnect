@@ -95,7 +95,7 @@ export function talkCounts(messages: StreamMessageLike[], weekStart: string, wee
   return out;
 }
 
-async function readThread(athleteId: string): Promise<StreamMessageLike[] | null> {
+export async function readThread(athleteId: string): Promise<StreamMessageLike[] | null> {
   try {
     const stream = getStreamServerClient();
     const [channel] = await stream.queryChannels(
@@ -114,27 +114,57 @@ const toRun = (a: any) => ({ ...a, id: String(a.id), distance: Number(a.distance
 
 export async function loadBoardMarks(
   supabase: Db,
-  input: { athleteId: string; weekStart: string; weekEnd: string; activityIds: string[] },
+  /** `thread`: readThread the caller has already started. Without it, it is read here. */
+  input: { athleteId: string; weekStart: string; weekEnd: string; activityIds: string[]; thread?: ReturnType<typeof readThread> },
 ): Promise<BoardMarks> {
   const { athleteId, weekStart, weekEnd } = input;
   const ids = [...new Set(input.activityIds.filter(Boolean))];
   const byActivity: BoardMarks['byActivity'] = new Map();
 
-  const [actsRes, reviewsRes, thread] = await Promise.all([
-    ids.length
-      ? supabase
-        .from('athlete_activities')
-        .select('id, garmin_activity_id, strava_activity_id, start_time, activity_type, distance, duration, laps')
-        .eq('athlete_id', athleteId)
-        .in('id', ids)
-      : Promise.resolve({ data: [], error: null }),
+  // The coach's reviews and the thread are in nobody's way: the runs' own reads go on while they are on theirs.
+  const talkP = Promise.all([
     supabase
       .from('academy_workout_feedback')
       .select('workout_date')
       .eq('athlete_id', athleteId)
       .gte('workout_date', weekStart)
       .lte('workout_date', weekEnd),
-    readThread(athleteId),
+    input.thread ?? readThread(athleteId),
+  ]);
+  talkP.catch(() => {});
+  const actsRes = await (ids.length
+      ? supabase
+        .from('athlete_activities')
+        .select('id, garmin_activity_id, strava_activity_id, start_time, activity_type, distance, duration, laps')
+        .eq('athlete_id', athleteId)
+        .in('id', ids)
+      : Promise.resolve({ data: [], error: null }));
+  const acts = (actsRes.error ? [] : actsRes.data || []).map(toRun);
+
+  // ── 🙂, and the trainee's note ──
+  const garminIds = [...new Set(acts.flatMap(a => feedbackKeysOf(a)))];
+  const runs = filterQualifyingRuns(acts).filter(a => a.distance >= RECORD_MIN_M);
+  const [[reviewsRes, thread], feelRes, seasonRes] = await Promise.all([
+    talkP,
+    garminIds.length
+      ? supabase
+        .from('workout_feedback')
+        .select('garmin_activity_id, feel, comment, pain')
+        .eq('athlete_id', athleteId)
+        .in('garmin_activity_id', garminIds)
+      : Promise.resolve({ data: [], error: null }),
+    // ── 🏅: only a run of a kilometre or more can hold a record (records.ts) ──
+    runs.length
+      ? readAll<any>((from, to) => supabase
+        .from('athlete_activities')
+        .select('id, start_time, activity_type, distance, duration, laps')
+        .eq('athlete_id', athleteId)
+        .gte('start_time', `${shiftDate(weekStart, -PR_DAYS)}T00:00:00Z`)
+        .gte('distance', RECORD_MIN_M)
+        .order('start_time', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to), 200)
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
   // ── 💬 ──
@@ -158,33 +188,8 @@ export async function loadBoardMarks(
     const parts: OtherMarksPart[] = [...(reviewsUnread ? ['reviews' as const] : []), ...(records ? ['records' as const] : [])];
     return { ...(reports ? { unread: true as const } : {}), ...(parts.length ? { otherUnread: true as const, otherUnreadParts: parts } : {}) };
   };
-  const acts = (actsRes.error ? [] : actsRes.data || []).map(toRun);
   if (!acts.length) return { byActivity, commentsByDate, threadRead: !!thread, ...marked(actsUnread, actsUnread) };
 
-  // ── 🙂, and the trainee's note ──
-  const garminIds = [...new Set(acts.flatMap(a => feedbackKeysOf(a)))];
-  const runs = filterQualifyingRuns(acts).filter(a => a.distance >= RECORD_MIN_M);
-  const [feelRes, seasonRes] = await Promise.all([
-    garminIds.length
-      ? supabase
-        .from('workout_feedback')
-        .select('garmin_activity_id, feel, comment, pain')
-        .eq('athlete_id', athleteId)
-        .in('garmin_activity_id', garminIds)
-      : Promise.resolve({ data: [], error: null }),
-    // ── 🏅: only a run of a kilometre or more can hold a record (records.ts) ──
-    runs.length
-      ? readAll<any>((from, to) => supabase
-        .from('athlete_activities')
-        .select('id, start_time, activity_type, distance, duration, laps')
-        .eq('athlete_id', athleteId)
-        .gte('start_time', `${shiftDate(weekStart, -PR_DAYS)}T00:00:00Z`)
-        .gte('distance', RECORD_MIN_M)
-        .order('start_time', { ascending: false })
-        .order('id', { ascending: true })
-        .range(from, to), 200)
-      : Promise.resolve({ data: [], error: null }),
-  ]);
   const feelBy = new Map<number, { feel: number | null; comment: string | null; pain: boolean }>();
   for (const f of (feelRes.error ? [] : feelRes.data || []) as Array<{ garmin_activity_id: number; feel: number | null; comment?: string | null; pain?: boolean | null }>) {
     feelBy.set(Number(f.garmin_activity_id), { feel: f.feel, comment: f.comment ?? null, pain: !!f.pain });

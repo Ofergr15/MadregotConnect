@@ -33,7 +33,7 @@ Refused with 403 `forbidden`: a runner, a pack leader, a coach, an academy coach
 whatever its role, and anybody while viewing the app as another person. `Cache-Control: private, no-store`.
 
 - `GET /api/u21/contact/requests?status=open|contacted|joined|not_relevant|all` → `{ items: [{ id, fullName, phone, birthDate, age, parentPhone, status, createdAt, statusAt }], more, canMark }`. Also after the switch is off, and then `canMark` is false. 503 `unavailable`: there is no table.
-- `PATCH /api/u21/contact/requests/{id}` `{ status }` → `{ item }`. Changes the status and its time only. `joined` = our trainee, with no account and no way into the app; `open` takes it back. 409 `already_open`: the same details were sent anew. While the switch is on alone.
+- `PATCH /api/u21/contact/requests/{id}` `{ status }` → `{ item }`. Changes the status and its time only. `joined` = approved and handled by hand for now (Ofer, 2.1.2027; say "אושר, בטיפול ידני"), with no account and no way into the app, and nothing is sent to the person; `open` takes it back. 409 `already_open`: the same details were sent anew. While the switch is on alone.
 - `DELETE /api/u21/contact/requests/{id}` → `{ ok: true }`. For good, also after the switch is off.
 
 `phone` and `birthDate` are null for somebody who was moved here from a form that had none.

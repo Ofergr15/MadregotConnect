@@ -144,3 +144,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 |---|------|---------|------|-------|
 | none yet | `supabase/drafts/u21_contact_requests.NOT-RUN.sql` | post-launch/u21-contact-srv | `u21_contact_requests` (name, phone, birth date, a parent's phone under 18, status and its times) | **A draft without a number; not applied**, so not in `expected-schema.json`. Before it: a send answers 503 `unavailable` and says it was not sent, and the staff list says it is not set up. Service role only (RLS on, no policies). |
 | none yet | `supabase/drafts/u21_joined_and_moves.NOT-RUN.sql` | UNDER 21 as a regular request | `u21_contact_requests`: status `joined`, `moved_from`, phone and birth date may be empty. `signup_requests`: status `moved` | **After the one above; not applied.** Before it: "joined" and a move answer 503 `unavailable`; the rest works. No row changes. |
+
+## 31.12 — private messages between members (switch `native_member_chat`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 471 | `supabase/migrations/471_member_messages.sql` | member chat | `member_messages` (one row per message), function `member_chat_inbox`, and `content_reports.target_type` also takes `member_message` | **Not applied.** After 462, if that one is applied too (471 names its types as well). Before it: `/api/member-chat*` answer 503 `unavailable`. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.member_messages');` |

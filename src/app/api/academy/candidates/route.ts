@@ -284,10 +284,6 @@ export async function GET(request: Request) {
       if (isMissingTable(error)) return NextResponse.json(NOT_SET_UP);
       return NextResponse.json({ error: 'Failed to read the funnel' }, { status: 500 });
     }
-    // A card the academy's file opened and nobody has invited yet lives on the import's own
-    // board ("מעבר לאפליקציה"), not the funnel: 57 not-yet-invited trainees are not applicants.
-    rows = (rows || []).filter((r: { source?: string | null }) => r.source !== 'import');
-
     const { data: eventRows, error: eventError } = await readAllRows<CandidateEventDbRow>((from, to) => supabase
       .from('academy_candidate_events')
       .select('candidate_id, stage, occurred_at, recorded_by, note')
@@ -298,6 +294,13 @@ export async function GET(request: Request) {
       if (isMissingTable(eventError)) return NextResponse.json(NOT_SET_UP);
       return NextResponse.json({ error: 'Failed to read the funnel' }, { status: 500 });
     }
+
+    // A card the academy's file opened and nobody has invited yet lives on the import's own
+    // board ("מעבר לאפליקציה"), not the funnel: 57 not-yet-invited trainees are not applicants.
+    // Unless they sent the sign-up form themselves: the form finds their card by the address, and
+    // then they wait for an answer like anybody else (1.1.2027: 9 of the day's first 11 were hidden).
+    const sentForm = new Set((eventRows || []).filter((e) => e.stage === 'form').map((e) => e.candidate_id));
+    rows = (rows || []).flatMap((r) => (r.source !== 'import' ? [r] : sentForm.has(r.id) ? [{ ...r, source: 'form' }] : []));
 
     const caller = gate.caller!;
     const canAdmit = canAdmitToAcademy(caller);

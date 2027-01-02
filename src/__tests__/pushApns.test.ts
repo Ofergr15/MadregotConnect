@@ -112,6 +112,30 @@ describe('APNs fan-out alongside web-push', () => {
     expect(await sendPushDetailed([ios('d1', 'a1')], { title: 'hi', body: 'x' })).toEqual({ sent: 0, byAthlete: {}, unsure: ['a1'] });
   });
 
+  describe('the app and the website on one iPhone', () => {
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15';
+    const rows = (ua: string, seen: string | null) => {
+      tables.push_subscriptions = [{ id: 'w1', athlete_id: 'a1', user_agent: ua, created_at: '2026-11-01T00:00:00Z', last_success_at: '2026-11-18T08:00:00Z' }];
+      tables.athlete_devices = [{ id: 'd1', athlete_id: 'a1', last_seen_at: seen }];
+      return sendPushDetailed([web('w1', 'a1'), ios('d1', 'a1')], { title: 'hi', body: 'x' });
+    };
+    it('one copy, in the app, and the website is not deleted', async () => {
+      expect((await rows(IPHONE, '2026-11-17T00:00:00Z')).sent).toBe(1);
+      expect(sendApns).toHaveBeenCalledTimes(1);
+      expect(sendNotification).not.toHaveBeenCalled();
+      expect(writes.deleted).toEqual([]);
+    });
+    it.each([
+      ['an app not heard of for over ten days', IPHONE, '2026-11-01T00:00:00Z'],
+      ['an app with no known time', IPHONE, null],
+      ['an Android phone', 'Mozilla/5.0 (Linux; Android 15; Pixel 7)', '2026-11-17T00:00:00Z'],
+      ['a computer', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', '2026-11-17T00:00:00Z'],
+    ])('%s: the website still gets it', async (_what, ua, seen) => {
+      expect((await rows(ua, seen)).sent).toBe(2);
+      expect(sendNotification).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('APNs throwing/failing never blocks web-push', async () => {
     sendApns.mockResolvedValue({ ok: false, status: 0, reason: 'ECONNRESET', dead: false });
     const r = await sendPushDetailed([ios('d1', 'a1'), web('w1', 'a1')], { title: 'hi', body: 'x' });
