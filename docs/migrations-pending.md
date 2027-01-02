@@ -150,3 +150,7 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 471 | `supabase/migrations/471_member_messages.sql` | member chat | `member_messages` (one row per message), function `member_chat_inbox`, and `content_reports.target_type` also takes `member_message` | **Not applied.** After 462, if that one is applied too (471 names its types as well). Before it: `/api/member-chat*` answer 503 `unavailable`. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.member_messages');` |
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 473 | `supabase/migrations/473_member_messages_delivered.sql` | ticks in private messages | `member_messages.delivered_at` and an index for it | **Not applied.** After 471. Before it: the sender sees "sent" and then "read", without "delivered". |

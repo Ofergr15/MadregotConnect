@@ -12,6 +12,8 @@ Tests: `src/__tests__/weeklyPlanContract.test.ts`. All reads need a session (`Au
   - `dailyDistances[i].dayOfWeek`: 0 = Sunday. Date = `weekStart + dayOfWeek`. Compare dates, never weekdays.
   - `publishedAt` = `created_at` only when status is `pushed`. For `partial` (sent, some pushes failed) it is `null`.
   - `ownPlan: true` = the caller's personal academy week (`athlete_id` = me), not the club plan (`athlete_id` NULL).
+- `GET /api/dashboard/weekly` only, since 2027-01-02: `ownPack: { number, name }` beside `ownPlan: true` = the academy pack the caller is in now.
+  A number over 9 is an opened pack and is never shown. Left out with no pack, and when it was not read.
 - `lane=mine` → the caller's pace lane of the club week (`lane` 1–3). An own academy plan is returned as is.
 - Which pack: the one they were in when the week began. None then, and placed during the week: the first pack they were placed in
   that week, also for `lane=<athlete id>` (since 2026-12-29). In no pack at all: `lane=mine` answers `lane: null` with every pack's
