@@ -8,7 +8,7 @@
  * pack is a `groups` row; its number comes from `resolveGroup()` — never re-derived here.
  */
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
-import { lanePaceFromNotes, packTwins, splitIntoGroups, UNSURE } from '@/lib/ai/splitGroups';
+import { fourthPaceFromNotes, lanePaceFromNotes, packTwins, splitIntoGroups, UNSURE } from '@/lib/ai/splitGroups';
 import { readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { formatPaceRange, groupPaceTokens, joinGroupPaces, stepPaceTokens } from '@/lib/garmin/pace';
@@ -41,7 +41,7 @@ export async function coachPacksOn(db?: Db): Promise<boolean> {
 export type PackPaces = [string | null, string | null, string | null];
 
 /** `packPaces` is missing when a pack's own step (or session) can't be told: its list is built differently. */
-export interface OverviewStep { name: string; paceText: string | null; packPaces?: PackPaces }
+export interface OverviewStep { name: string; paceText: string | null; packPaces?: PackPaces; fourthPace?: string }
 export interface OverviewDay {
   dayOfWeek: number;
   date: string;
@@ -51,6 +51,8 @@ export interface OverviewDay {
   paceText: string | null;
   /** Each pack's different paces of the session, in the steps' order: "4:40–5:15 · 3:50". */
   packPaces?: PackPaces;
+  /** The fourth pack's, beside the three (an installed app reads exactly three): only when the coach wrote one, "4:40–5:15 · 4:00". */
+  fourthPace?: string;
   steps: OverviewStep[];
 }
 export interface OverviewPack {
@@ -104,8 +106,11 @@ function sessionPaceText(w: ParsedWorkout): string | null {
   return texts.length ? texts.join(' · ') : null;
 }
 
-/** One session's `packPaces`: the day's, and each flat step's. */
-export interface SessionPaces { day?: PackPaces; steps?: PackPaces[] }
+/** One session's `packPaces`: the day's, and each flat step's. `fourth`: the fourth pack's own, where a pace of its own is written. */
+export interface SessionPaces { day?: PackPaces; steps?: PackPaces[]; fourth?: { day: string; steps: Array<string | null> } }
+
+/** What the fourth pack runs on a day: its own pace, else pack 3's. Undefined when its list's own can't be told. */
+export const fourthDayPace = (p: SessionPaces): string | null | undefined => p.fourth?.day ?? p.day?.[2];
 
 const PACKS = [1, 2, 3] as const;
 type ByPack = Record<1 | 2 | 3, ParsedWorkout[]>;
@@ -140,12 +145,20 @@ function sessionPaces(list: ParsedWorkout[], copies: ByPack, oneList: boolean): 
       const noted = s.notes !== shown[k].notes ? lanePaceFromNotes(shown[k].notes, 1) : null;
       return noted ? formatPaceRange(noted.min, noted.max) : null;
     }));
+    const noted = flatSteps(own[2]?.steps || []).map((s) => fourthPaceFromNotes(s.notes));
+    const fourth = noted.some(Boolean) ? {
+      day: [...new Set(noted.map((n, k) => (n ? formatPaceRange(n.min, n.max) : paces[2][k])).filter(Boolean))].join(' · '),
+      steps: noted.map((n) => (n ? formatPaceRange(n.min, n.max) : null)),
+    } : undefined;
     const day = paces.map((all) => [...new Set(all.filter(Boolean))].join(' · ') || null) as PackPaces;
     // A pack without the session has no pace in any of its steps; one with other steps can't be laid beside these.
-    if (own.some((o) => o && !sameShape(w.steps || [], o.steps || []))) return { day };
-    return { day, steps: shown.map((_, k) => paces.map((p) => p[k] ?? null) as PackPaces) };
+    if (own.some((o) => o && !sameShape(w.steps || [], o.steps || []))) return { day, fourth: fourth && { day: fourth.day, steps: [] } };
+    return { day, steps: shown.map((_, k) => paces.map((p) => p[k] ?? null) as PackPaces), fourth };
   });
 }
+
+/** `fourthPace` is in the answer only when one is written. */
+export const fourthField = (pace: string | null | undefined): { fourthPace?: string } => (pace ? { fourthPace: pace } : {});
 
 /** The stored plan as one copy per pack key, plus the club's view (every pack's pace on each step). */
 export function overviewDays(stored: unknown, weekStart: string): { club: OverviewDay[]; byPack: ByPack; paces: Record<1 | 2 | 3, SessionPaces[]> } {
@@ -183,7 +196,8 @@ export function overviewDays(stored: unknown, weekStart: string): { club: Overvi
       workoutKey: w.workoutKey ?? null,
       paceText: sessionPaceText(w),
       packPaces: paces.day,
-      steps: flatSteps(w.steps || []).map((s, k) => ({ name: stepName(s), paceText: stepPaceText(s), packPaces: paces.steps?.[k] })),
+      ...fourthField(paces.fourth?.day),
+      steps: flatSteps(w.steps || []).map((s, k) => ({ name: stepName(s), paceText: stepPaceText(s), packPaces: paces.steps?.[k], ...fourthField(paces.fourth?.steps[k]) })),
     }))
     .sort((a, b) => a.dayOfWeek - b.dayOfWeek);
   const of = (n: 1 | 2 | 3) => (oneList ? clubPaces : sessionPaces(byPack[n], copies, false));
@@ -213,9 +227,10 @@ export function buildOverview(input: {
       memberCount: input.memberCounts.get(g.id) ?? 0,
       days: own
         .map((w, i) => ({ w, // `packPaces` is packs 1 to 3; the fourth pack's day says its pace in `paceText` alone.
-          packPaces: list && index < 4 ? paces[list][i].day : undefined }))
+          packPaces: list && index < 4 ? paces[list][i].day : undefined,
+          fourth: index === 4 ? fourthDayPace(paces[3][i]) : undefined }))
         .filter(({ w }) => Number.isInteger(w.dayOfWeek))
-        .map(({ w, packPaces }) => ({ dayOfWeek: w.dayOfWeek, date: planDayKey(input.weekStart, w.dayOfWeek), name: w.name ?? '', workoutKey: w.workoutKey ?? null, paceText: sessionPaceText(w), packPaces }))
+        .map(({ w, packPaces, fourth }) => ({ dayOfWeek: w.dayOfWeek, date: planDayKey(input.weekStart, w.dayOfWeek), name: w.name ?? '', workoutKey: w.workoutKey ?? null, paceText: fourth === undefined ? sessionPaceText(w) : fourth, packPaces }))
         .sort((a, b) => a.dayOfWeek - b.dayOfWeek),
       push: { packId: g.id, athleteCount: (input.sendCounts ?? input.memberCounts).get(g.id) ?? 0 },
     };
