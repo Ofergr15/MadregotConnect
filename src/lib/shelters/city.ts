@@ -26,6 +26,8 @@ export interface ShelterList {
   at: string;
   source: 'city' | 'saved';
   shelters: Shelter[];
+  /** For asking Google Places outside the city, from the phone. Limited by Google to our site's address. */
+  googleKey?: string;
 }
 
 export const LAYER_URL =

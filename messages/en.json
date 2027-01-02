@@ -7426,6 +7426,9 @@
   "shelter": {
     "button": "Shelter",
     "locating": "Finding your location…",
+    "searching": "Looking for a shelter near you…",
+    "privacyGoogle": "To find a shelter outside Tel Aviv-Yafo, the phone sends the location to Google. It is not sent to us and we do not keep it.",
+    "creditGoogle": "Shelters here: Google Maps.",
     "denied": "No access to your location",
     "deniedSub": "Allow location for this site in the phone's settings.",
     "failed": "Location not found",
