@@ -1,7 +1,7 @@
 /**
  * The club's km of one week or one month, for מועדון › מספרים (GET /api/club/numbers).
  *
- * The owner's rule for every breakdown (1.1.2027): first בוגרת (packs 1 to 3) against the academy, and inside the
+ * The owner's rule for every breakdown (1.1.2027): first בוגרת (the packs) against the academy, and inside the
  * academy each track. An academy member counts in the academy only, also when they have a pack.
  *
  * All the arithmetic is here, so the app only draws. What is shown beside each other adds up: a group is the sum of its
@@ -13,9 +13,10 @@ import { km1, kmWhole } from '@/lib/activities/period-totals';
 
 export type Period = 'week' | 'month';
 export type GroupKey = 'club' | 'academy';
-export type ColumnKey = 'pack1' | 'pack2' | 'pack3' | 'teams' | 'online';
+export type ColumnKey = 'pack1' | 'pack2' | 'pack3' | 'pack4' | 'teams' | 'online';
 
-export const COLUMNS: Record<GroupKey, readonly ColumnKey[]> = { club: ['pack1', 'pack2', 'pack3'], academy: ['teams', 'online'] };
+/** The fourth pack is a column of the answer only when somebody is in it. */
+export const COLUMNS: Record<GroupKey, readonly ColumnKey[]> = { club: ['pack1', 'pack2', 'pack3', 'pack4'], academy: ['teams', 'online'] };
 /** How many months before this one can be opened. */
 export const MONTHS_BACK = 12;
 
@@ -62,7 +63,7 @@ export function monthRange(today: string, asked?: string | null): PeriodRange | 
   };
 }
 
-/** Where a runner counts. `packIndex` is resolveGroup's: 0 to 2, or -1 for none. Null = no pack. */
+/** Where a runner counts. `packIndex` is resolveGroup's: 0 to 3, or -1 for none. Null = no pack. */
 export function columnOf(a: { academy: boolean; online: boolean; packIndex: number }): ColumnKey | null {
   if (a.academy) return a.online ? 'online' : 'teams';
   return a.packIndex >= 0 && a.packIndex < COLUMNS.club.length ? COLUMNS.club[a.packIndex] : null;
@@ -88,7 +89,7 @@ export interface Board {
   /** Km of members with no pack: in the total, in no column. */
   unplacedKm: number;
   groups: Array<{ key: GroupKey; members: number; km: number; columns: Array<{ key: ColumnKey; km: number }> }>;
-  days: Array<{ date: string; km: number; club: number; academy: number; columns: Record<ColumnKey, number> }>;
+  days: Array<{ date: string; km: number; club: number; academy: number; columns: Record<Exclude<ColumnKey, 'pack4'>, number> & { pack4?: number } }>;
   busiestDay: string | null;
 }
 
@@ -116,15 +117,17 @@ export function buildBoard(range: PeriodRange, members: BoardMember[], runs: Boa
     } else if (range.before && run.day >= range.before.from && run.day <= range.before.to) before += run.meters;
   }
 
+  const fourth = members.some((m) => m.column === 'pack4');
+  const columnsOf = (key: GroupKey) => COLUMNS[key].filter((c) => fourth || c !== 'pack4');
   const groups = (Object.keys(COLUMNS) as GroupKey[]).map((key) => {
-    const cols = COLUMNS[key].map((c) => ({ key: c, km: kmWhole(columns.get(c) ?? 0) }));
+    const cols = columnsOf(key).map((c) => ({ key: c, km: kmWhole(columns.get(c) ?? 0) }));
     return { key, members: members.filter((m) => groupOfColumn(m.column) === key).length, km: cols.reduce((s, c) => s + c.km, 0), columns: cols };
   });
   const unplacedKm = kmWhole(columns.get(null) ?? 0);
   const totalKm = groups.reduce((s, g) => s + g.km, 0) + unplacedKm;
   const shown = [...days].map(([date, d]) => {
-    const cols = Object.fromEntries(Object.values(COLUMNS).flat().map((c) => [c, kmWhole(d.get(c) ?? 0)])) as Record<ColumnKey, number>;
-    const sum = (g: GroupKey) => COLUMNS[g].reduce((s, c) => s + cols[c], 0);
+    const cols = Object.fromEntries((Object.keys(COLUMNS) as GroupKey[]).flatMap(columnsOf).map((c) => [c, kmWhole(d.get(c) ?? 0)])) as Board['days'][number]['columns'];
+    const sum = (g: GroupKey) => columnsOf(g).reduce((s, c) => s + (cols[c] ?? 0), 0);
     return { date, club: sum('club'), academy: sum('academy'), columns: cols, km: sum('club') + sum('academy') + kmWhole(d.get(null) ?? 0) };
   });
   const top = shown.reduce((best, d) => (d.km > best.km ? d : best), { date: '', km: 0 });

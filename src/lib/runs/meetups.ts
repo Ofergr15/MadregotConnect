@@ -26,7 +26,7 @@ export interface MeetupPerson {
   id: string;
   name: string;
   avatarUrl: string | null;
-  /** 1–3, the pack's colour (lib/utils GROUP_HEX); null when not in one. */
+  /** 1–4, the pack's colour (lib/utils GROUP_HEX); null when not in one. */
   pack: number | null;
   /** A number WhatsApp can open — the number itself never leaves the server (GET /api/runs/meetups/:id/wa). */
   hasWhatsApp?: boolean;

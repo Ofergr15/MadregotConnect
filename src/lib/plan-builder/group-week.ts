@@ -9,6 +9,7 @@ import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsByTrainee } from '@/lib/academy/trainee-coaches';
 import { clubWeekDenied } from '@/lib/plans/write-gate';
 import type { createServerClient } from '@/lib/supabase/server';
+import { resolveGroup } from '@/lib/utils';
 import type { GroupNo } from './diff';
 import { messageApproval } from './message-approval';
 import { clubOut } from './pack-week-publish';
@@ -29,6 +30,9 @@ export function readTo(raw: unknown): To | null {
   const m = typeof raw === 'string' ? /^(?:pack:([123])|level:(\d{1,2})|coach:([0-9a-f-]{36}))$/i.exec(raw) : null;
   return !m ? null : m[1] ? { kind: 'pack', pack: Number(m[1]) as GroupNo } : m[2] ? { kind: 'level', level: Number(m[2]) } : { kind: 'coach', coach: m[3].toLowerCase() };
 }
+
+/** In the fourth pack, which has pack 3's week. */
+const isFourth = (a: { groups?: { name?: string | null } | null }) => resolveGroup(a.groups?.name).index === 3;
 
 type Doc = ProgrammeDoc & { to: string };
 const COLS = 'id, status, error_code, created_at, result';
@@ -80,7 +84,7 @@ export async function groupState(db: Db, caller: VerifiedCaller, week: string, t
   if (to.kind === 'pack') {
     const [{ out }, people] = await Promise.all([clubOut(db, week), athletesForPush(db, [to.pack])]);
     return {
-      ...base, name: `דבוקה ${to.pack}`,
+      ...base, name: to.pack === 3 && people.some(isFourth) ? 'דבוקות 3 ו־4' : `דבוקה ${to.pack}`,
       // With no draft: what the pack has now.
       workouts: drafted ?? (out ? weekOfPack(out.body, to.pack) : []), from: drafted ? 'draft' as const : out ? 'now' as const : 'empty' as const,
       runners: people.length, watches: people.filter((a) => !!a.garmin_auth).length,
@@ -128,7 +132,7 @@ export async function groupTargets(db: Db, caller: VerifiedCaller, week: string)
     week, clubWeek: !!club?.out,
     packs: !runners ? [] : ([1, 2, 3] as const).map((pack) => {
       const mine = runners.filter((a) => a.groupNo === pack);
-      return { to: `pack:${pack}`, pack, runners: mine.length, watches: mine.filter((a) => !!a.garmin_auth).length, own: ownPacks(club?.out?.body).includes(pack) };
+      return { to: `pack:${pack}`, pack, ...(pack === 3 && mine.some(isFourth) ? { withFourth: mine.filter(isFourth).length } : {}), runners: mine.length, watches: mine.filter((a) => !!a.garmin_auth).length, own: ownPacks(club?.out?.body).includes(pack) };
     }).filter((p) => p.runners),
     levels: bands.map((b) => ({ to: `level:${b.number}`, name: levelName(b.name), trainees: scope.people.filter((p) => p.level === b.number && !p.online).length })).filter((l) => l.trainees),
     coaches: [...byCoach].map(([id, trainees]) => ({ to: `coach:${id}`, name: names.get(id) ?? '', mine: id === caller.athleteId, trainees })).sort((a, b) => Number(b.mine) - Number(a.mine) || a.name.localeCompare(b.name, 'he')),

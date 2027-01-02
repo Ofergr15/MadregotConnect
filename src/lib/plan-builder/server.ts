@@ -31,7 +31,7 @@ import { planChangedStaffCopy, planLockReleaseCopy, planParsedCopy, planParseFai
 import { COACH_ID } from '@/lib/constants';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { resolveGroup, addDaysToDateStr, israelToday } from '@/lib/utils';
+import { listOfIndex, resolveGroup, addDaysToDateStr, israelToday } from '@/lib/utils';
 import { numberWeek } from '@/lib/ai/step-order';
 import { onePracticeWeek } from '@/lib/plans/one-practice';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
@@ -862,7 +862,7 @@ export async function athletesForPush(db: Db, groups: GroupNo[] | null, who: Who
     .filter((a) => a.pack !== null)
     // A pack whose name says no number is the one its goal says, as for the paces it gets: with 0 its runners were left out of
     // every change that is for some of the packs (WG-16).
-    .map((a) => ({ ...a, groupNo: ((resolveGroup(a.groups?.name).index + 1) || Number(String(a.pack).slice(-1))) as GroupNo | 0 }))
+    .map((a) => ({ ...a, groupNo: (listOfIndex(resolveGroup(a.groups?.name).index) ?? Number(String(a.pack).slice(-1))) as GroupNo | 0 }))
     .filter((a) => !groups || (a.groupNo && groups.includes(a.groupNo)));
 }
 

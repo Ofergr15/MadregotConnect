@@ -5,7 +5,7 @@ import type { BoardPerson } from './board';
 
 /**
  * The two knobs on GET /api/records/weekly beyond `metric`:
- *   group=1|2|3   rank WITHIN that pace group (the board is rebuilt on that group's
+ *   group=1..4     rank WITHIN that pace group (the board is rebuilt on that group's
  *                 roster, so ranks, the gap and the unranked tail are the group's own —
  *                 not the club top 5 with everyone else filtered out).
  *   period=month  the Israel calendar month instead of the activity week.
@@ -17,8 +17,8 @@ export function parseBoardPeriod(raw: string | null): BoardPeriod {
   return raw === 'month' ? 'month' : 'week';
 }
 
-export function parseBoardGroup(raw: string | null): 1 | 2 | 3 | null {
-  return raw === '1' || raw === '2' || raw === '3' ? (Number(raw) as 1 | 2 | 3) : null;
+export function parseBoardGroup(raw: string | null): 1 | 2 | 3 | 4 | null {
+  return raw && /^[1-4]$/.test(raw) ? (Number(raw) as 1 | 2 | 3 | 4) : null;
 }
 
 export function rosterInGroup<T extends Pick<BoardPerson, 'groupIndex'>>(roster: T[], group: number | null): T[] {

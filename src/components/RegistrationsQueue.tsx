@@ -266,15 +266,15 @@ export default function RegistrationsQueue() {
     error?: string;
   }>(allowed ? PENDING_REGISTRATIONS_KEY : null);
 
-  const { data: groupsData } = useApi<{ groups?: Array<{ id: string; name: string }> }>(
+  const { data: groupsData } = useApi<{ groups?: Array<{ id: string; name: string; testOnly?: boolean }> }>(
     allowed ? '/api/groups' : null,
   );
 
-  // The chips are numbered 1/2/3 because that is what the club says out loud.
+  // The chips are numbered because that is what the club says out loud.
   // resolveGroup() is the one place that maps a stored name to its band, so the
   // numbers here can't drift from the rest of the app.
   const groups: GroupOption[] = useMemo(
-    () => (groupsData?.groups || []).map((g, i) => {
+    () => (groupsData?.groups || []).filter((g) => !g.testOnly).map((g, i) => {
       const idx = resolveGroup(g.name).index;
       return { id: g.id, name: g.name, band: idx >= 0 ? idx + 1 : i + 1 };
     }),

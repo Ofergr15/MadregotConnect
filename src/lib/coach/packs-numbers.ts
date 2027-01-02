@@ -19,7 +19,7 @@ import { PACK_MIN_MEMBERS } from '@/lib/club/pack-week';
 import { overviewDays, stepPaceText, type PackPaces, type SessionPaces } from '@/lib/coach/packs-overview';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { planDayKey } from '@/lib/plans/workout-parsing';
-import { resolveGroup } from '@/lib/utils';
+import { listOfIndex, resolveGroup } from '@/lib/utils';
 
 export interface PlannedDay {
   dayOfWeek: number;
@@ -50,9 +50,9 @@ export interface PackNumbers {
 }
 
 export interface PackNumbersRow {
-  /** "pack-1".."pack-3": a key for lists. Not a database id. */
+  /** "pack-1".."pack-4": a key for lists. Not a database id. */
   id: string;
-  /** 1-3 (resolveGroup). */
+  /** 1-4 (resolveGroup). */
   index: number;
   displayName: string;
   hex: string;
@@ -106,6 +106,7 @@ export function buildPacksNumbers(input: {
     .sort((a, b) => a.group.index - b.group.index)
     .map(({ week, group }): PackNumbersRow => {
       const index = group.index + 1;
+      const list = listOfIndex(group.index) ?? 1;
       const nth = (seen.get(index) ?? 0) + 1;
       seen.set(index, nth);
       const shown = !!week && !week.hidden && week.members >= PACK_MIN_MEMBERS;
@@ -117,7 +118,7 @@ export function buildPacksNumbers(input: {
         hidden: !shown,
         memberCount: shown ? week.members : null,
         numbers: shown ? numbersOf(week, input.today) : null,
-        days: byPack[index as 1 | 2 | 3].map((w, i) => ({ w, own: paces[index as 1 | 2 | 3][i] })).filter(({ w }) => Number.isInteger(w.dayOfWeek)).map(({ w, own }) => plannedDay(w, input.weekStart, own))
+        days: byPack[list].map((w, i) => ({ w, own: index < 4 ? paces[list][i] : {} })).filter(({ w }) => Number.isInteger(w.dayOfWeek)).map(({ w, own }) => plannedDay(w, input.weekStart, own))
           .sort((a, b) => a.dayOfWeek - b.dayOfWeek),
       };
     });

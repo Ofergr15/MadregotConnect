@@ -10,7 +10,7 @@ import { PartialNote } from '@/components/ui';
 
 // The saved group_label stays the Hebrew "<pack> N" the lineup and the coach views read
 // (lib/attendance/lineup); only the button text follows the UI language.
-const GROUP_PRESETS = [0, 1, 2].map(packLabel);
+const GROUP_PRESETS = [0, 1, 2, 3].map(packLabel);
 
 export interface AttendanceStatus { answered: boolean; attending: boolean | null }
 

@@ -11,7 +11,7 @@ import { countByPack, countedMembers } from '@/lib/packs/counted';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { WORKOUT_LIBRARY_TABLE } from '@/lib/workouts/library';
-import { buildOverview, clubWorkoutCopies, coachPacksOn, packIndex, workoutForDate } from '@/lib/coach/packs-overview';
+import { buildOverview, clubWorkoutCopies, coachPacksOn, listOfPack, packIndex, workoutForDate } from '@/lib/coach/packs-overview';
 import { buildPacksNumbers } from '@/lib/coach/packs-numbers';
 import { loadPackWeekAggregate } from '@/lib/club/pack-week';
 import { POST as pushWorkouts } from '@/app/api/garmin/push-workouts/route';
@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
     if (copies) {
       const number = packIndex((pack as { name: string | null }).name);
       if (!number) return apiError(409, PACK_UNKNOWN, 'pack_unknown');
-      workout = copies[number];
+      workout = copies[listOfPack(number)];
     }
     const headers = new Headers({ 'content-type': 'application/json' });
     for (const h of ['authorization', 'cookie']) {

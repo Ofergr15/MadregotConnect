@@ -57,7 +57,7 @@ export interface GroupWeek {
   groupId: string | null;
   /** The pack's own name; null for members with no pack. */
   name: string | null;
-  /** 1–3 by resolveGroup, null when the name is not one of the three. */
+  /** 1–4 by resolveGroup, null when the name is not one of them. */
   lane: number | null;
   hex: string;
   members: number;
