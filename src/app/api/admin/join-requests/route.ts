@@ -9,6 +9,7 @@ import { suggestGroup } from '@/lib/join/suggest-group';
 import { lifecycleOn } from '@/lib/lifecycle/events';
 import { isOldJoin } from '@/lib/lifecycle/extras';
 import { errorCode } from '@/lib/errors/swallowed';
+import { academyAdvice } from '@/lib/academy/recommend-place-server';
 import { loadPackGoals } from './load';
 
 export const dynamic = 'force-dynamic';
@@ -41,6 +42,9 @@ export async function GET(request: Request) {
       ? leftAddresses((await db.from('signup_requests').select('notify_email').eq('status', 'pending').not('athlete_id', 'is', null).not('notify_email', 'is', null)).data)
       : new Set<string>();
     const rows = (res.data || []) as unknown as Array<{ id: string; email: string; full_name?: string | null; group_id: string | null; created_at: string; intake?: unknown }>;
+    const suggestions = new Map(rows.map((r) => [r.id, suggestGroup(r.intake, groups)]));
+    // Slower than every pack of the club: which pack of the academy, for whoever also runs it.
+    const academy = [...suggestions.values()].some((s) => s.kind === 'academy') ? await academyAdvice(request) : null;
     return NextResponse.json({
       requests: rows.map((r) => ({
         id: r.id,
@@ -49,7 +53,8 @@ export async function GET(request: Request) {
         requestedGroupId: r.group_id,
         createdAt: r.created_at,
         intake: [...webJoinerLines(r.intake), ...intakeLines(r.intake)],
-        suggestion: suggestGroup(r.intake, groups),
+        suggestion: suggestions.get(r.id),
+        ...(academy && suggestions.get(r.id)?.kind === 'academy' ? { academyRecommendation: academy(r.intake) } : {}),
         // Approvers only, like this whole route: the birth date, the parent's phone, was the address proven.
         ...(joinFlow ? { joiner: staffJoiner(r.intake, r.email, left) } : {}),
         ...(marksOld ? { olderThan60Days: isOldJoin(r.created_at) } : {}),

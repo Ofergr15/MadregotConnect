@@ -42,6 +42,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import type { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { onEasyWeek } from '@/lib/watch/easy-hold';
+import { UUID_RE } from '@/lib/watch/http';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -120,6 +121,8 @@ export type Entry = { ok: true; roster: RosterRow[]; adults: Set<string>; inFeed
 export async function paceViewEntry(db: Db, packId: string, caller: { athleteId: string | null; isStaff: boolean }): Promise<Entry> {
   const callerId = caller.athleteId;
   if (!callerId) return { ok: false, code: 'not_member' };
+  // The app asks about a pack called "none" to learn whether the switch is on. Not an id at all: the same answer, and nothing is read.
+  if (!UUID_RE.test(packId)) return { ok: false, code: 'not_member' };
   // Packs first: an id that is not one of them gets the answer of any other pack.
   // The roster is read beside them, and its error is thrown only to whoever asked about a real pack.
   const rosterRead = rosterOf(db, packId);

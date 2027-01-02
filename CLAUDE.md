@@ -1301,6 +1301,10 @@ Recorded change, **2027-01-02** (Ofer's yes; no switch): every approval into the
 "academy" lets nobody in and sends nothing. The approver reads only the name, the date and form or file. On the site every approval goes through `approvalFetch`, which opens the one sheet (`WherePlace`).
 Linking a card (`linkCard`) archives an untouched line of the academy's file that holds the account. Contract `docs/native-contracts/approve-also-academy.md`, pinned by `src/__tests__/alsoAcademy.test.ts`.
 
+Recorded staff read, **2027-01-02** (Ofer's ask; no switch on the server, no migration): `GET /api/academy/candidates` and, for an applicant slower than every club pack, `GET /api/admin/join-requests`
+say where to put somebody and under which coach (`recommendPlace`, `lib/academy/recommend-place.ts`): a calculation from the result they gave, **for whoever runs the academy alone**, and a suggestion only.
+No AI and no health answer. Contract `docs/native-contracts/academy-recommendation.md`, pinned by `src/__tests__/recommendPlace.test.ts`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:

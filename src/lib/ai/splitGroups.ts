@@ -180,6 +180,14 @@ export function lanePaceFromNotes(
   return parsePaceToSeconds(notes);
 }
 
+const FOURTH_RE = new RegExp(`(?<!\\()\\({3}\\s*(${PACE_TOKEN})\\s*\\){3}(?!\\))`);
+
+/** The fourth pack's own pace, the triple bracket of a note: "3:40 (3:50) ((4:00)) (((4:10)))". Every pack's copy of the note keeps it. Null: none is written. */
+export function fourthPaceFromNotes(notes: string | null | undefined): { min: number; max: number } | null {
+  const own = notes?.match(FOURTH_RE)?.[1];
+  return own ? parsePaceToSeconds(own) : null;
+}
+
 export function splitIntoGroups(stored: ParsedWeeklyPlan): GroupedWeeklyPlans {
   const plan = withoutEmptyPacks(stored);
   // A pack with a week of its own has that one, whatever is in the club's.
