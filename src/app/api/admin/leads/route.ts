@@ -7,6 +7,8 @@ import { inquiryFor, mayReadInquiries } from '@/lib/admin/inquiries-access';
 import { INQUIRIES_CARD_FEATURE, inquiryCards } from '@/lib/admin/inquiries-card';
 import { NotRead, readInquiries } from '@/lib/admin/leads-server';
 import { filterLeads, leadTimeline } from '@/lib/admin/leads';
+import { u21ContactSwitch } from '@/lib/u21/contact-server';
+import { mayMoveToU21 } from '@/lib/u21/move-server';
 import { isFeatureEnabled } from '@/lib/features/server';
 
 export const dynamic = 'force-dynamic';
@@ -68,13 +70,15 @@ export async function GET(request: Request) {
       return { ...row, phone: null, card: card && mark ? { ...card, requestMark: mark } : card };
     });
 
+    // Who may move somebody to the U21 track (POST /api/u21/move): the app offers it only to them.
+    const u21Moves = mayMoveToU21(caller) && (await u21ContactSwitch(db)) === 'on';
     const extra = more ? {
       // Who may change what is what it is today; this only says it, so that nobody is shown a button that refuses them.
       may: { approve: access.level === 'act', academy: !viewing && access.view !== 'names' && isAcademyManager(caller) },
       packs: access.level === 'act' ? more.packs : [],
       notRead: [...notRead, ...more.notRead],
     } : {};
-    return NextResponse.json({ leads: out, canApprove: access.level === 'act', at: now, ...extra }, { headers: { 'Cache-Control': 'private, no-store' } });
+    return NextResponse.json({ leads: out, canApprove: access.level === 'act', ...(u21Moves ? { u21Moves } : {}), at: now, ...extra }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
     console.error('Failed to build the leads list:', errorCode(err));
     return NextResponse.json({ error: 'Failed to build the leads list' }, { status: err instanceof NotRead ? 503 : 500 });

@@ -93,6 +93,11 @@ describe('who finds whom', () => {
     resolveVerifiedCaller.mockResolvedValue({ denied: new Response('{}', { status: 401 }) });
     expect((await get('demo')).status).toBe(401);
   });
+  it.each([['open', 'waiting'], ['contacted', 'contacted'], ['joined', 'joined'], ['not_relevant', 'archived']])('a request under 21 marked %s is found as %s', async (status, state) => {
+    as({ role: 'admin' });
+    db.u21_contact_requests[0].status = status;
+    expect((await find('Teen Demo'))[0]).toMatchObject({ track: 'u21', state });
+  });
   it('an approver who is no admin: the club, nobody under 21 by any mark, and no phone', async () => {
     as({ role: 'coach', canApprove: true });
     expect(await names('demo')).toEqual(['Dan Demo', 'Maya Demo', 'Old Demo', 'נועה דוגמה']);

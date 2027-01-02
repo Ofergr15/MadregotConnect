@@ -48,6 +48,9 @@ export const contactUnsure = (e: { code?: string } | null | undefined): boolean 
 
 /** The draft was not run: there is no table. */
 export const contactTableMissing = (e: { code?: string } | null | undefined): boolean => e?.code === '42P01' || e?.code === 'PGRST205';
+/** supabase/drafts/u21_joined_and_moves.NOT-RUN.sql was not run: the older CHECK, a column that is not there, or one that is still required. */
+export const contactRulesOld = (e: { code?: string } | null | undefined): boolean =>
+  contactTableMissing(e) || ['23514', '23502', '42703', 'PGRST204'].includes(e?.code ?? '');
 
 /**
  * Who may read, mark and erase the requests: an admin or the super user, as in GET /api/u21/registrations. Nobody else: not a coach, an

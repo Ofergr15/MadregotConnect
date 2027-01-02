@@ -47,7 +47,8 @@ it('finds somebody already let in, and the other tracks, nobody twice', async ()
   expect(ui.getAllByText('Inside Demo')).toHaveLength(1);
   expect(ui.getByText(he.signupSearch.step_characterization)).toBeTruthy();
   expect(ui.getByLabelText(he.signupSearch.call.replace('{name}', 'Academy Demo')).getAttribute('href')).toBe('tel:0500000000');
-  expect(h.asked).toEqual(['POST /api/admin/signup-search {"q":"demo"}']);
+  // The page also reads the U21 list when it opens (an admin's); typing asks the search once.
+  expect(h.asked.filter((a) => !a.includes('/api/u21/contact/requests?status=open'))).toEqual(['POST /api/admin/signup-search {"q":"demo"}']);
 });
 
 it('nobody at all, or a search that is not theirs: the screen says that nothing matches', async () => {

@@ -17,7 +17,7 @@ import { isBlockedByMaintenance } from '@/lib/admin/entry-queue';
 import {
   buildLeads,
   type AthleteFacts, type CandidateLeadInput, type EmailLogRow, type Lead, type LeadSource, type OnboardingEventRow,
-  type SignupLeadInput, type TouchRow, type U21LeadInput,
+  type SignupLeadInput, type TouchRow, type U21ContactLeadInput, type U21LeadInput,
 } from '@/lib/admin/leads';
 import type { CandidateEvent } from '@/lib/academy/funnel';
 
@@ -81,7 +81,7 @@ export async function readInquiries(db: Db, access: InquiriesAccess, now: string
     }
   };
   const REQ = 'id, email, status, source, created_at, athlete_id';
-  const [maintenance, reqRows, athRows, candRows, candEvRows, u21Rows, youth, emailRows, eventRows, touchRows] = await Promise.all([
+  const [maintenance, reqRows, athRows, candRows, candEvRows, u21Rows, u21ContactRows, youth, emailRows, eventRows, touchRows] = await Promise.all([
     readMaintenance(),
     mayMiss('signup', readAll(db, 'signup_requests',
       `${REQ}, full_name, phone, channel, decision_note, decided_by_id, notify_email`,
@@ -97,6 +97,7 @@ export async function readInquiries(db: Db, access: InquiriesAccess, now: string
       'id, name, email, phone, goal, source, athlete_id, archived_at, archived_reason, created_at')),
     mayMiss('academy', readAll(db, 'academy_candidate_events', 'candidate_id, stage, occurred_at')),
     readAll(db, 'u21_registrations', 'id, track, first_name, last_name, email, phone, status, red_flag, created_at'),
+    readAll(db, 'u21_contact_requests', 'id, full_name, phone, status, status_at, created_at, moved_from', 'id, full_name, phone, status, status_at, created_at'),
     access.youth && !(opts.partial && access.view !== 'full') ? null : youthAthleteIds(db as never),
     // The timeline is not in the names-only answer, so nothing of it is read for it.
     names ? [] : readAll(db, 'email_log', 'template, subject, status, recipients, athlete_id, signup_request_id, candidate_id, created_at'),
@@ -154,8 +155,17 @@ export async function readInquiries(db: Db, access: InquiriesAccess, now: string
     createdAt: String(u.created_at),
   }));
 
+  // The address is not copied to the U21 row: it stays on the form they were moved from.
+  const mailOf = new Map<string, string | null>([
+    ...reqRows.map((r) => [`signup:${r.id}`, s(r.email)] as const), ...candRows.map((c) => [`academy:${c.id}`, s(c.email)] as const),
+  ]);
+  const u21Contacts: U21ContactLeadInput[] = u21ContactRows.map((u) => ({
+    id: u.id as string, name: String(u.full_name ?? '—'), phone: s(u.phone), status: String(u.status), statusAt: s(u.status_at),
+    movedFrom: s(u.moved_from), email: mailOf.get(s(u.moved_from) ?? '') ?? null, createdAt: String(u.created_at),
+  }));
+
   const young = youthKeys(youth?.ids ?? new Set(), athletes);
-  const leads = buildLeads({ signups, athletes, candidates, candidateEvents, u21, now, nameFromMail: access.view === 'full' })
+  const leads = buildLeads({ signups, athletes, candidates, candidateEvents, u21, u21Contacts, now, nameFromMail: access.view === 'full' })
     .filter((l) => access.youth || !isYouthInquiry(l, young));
   const rows = {
     emails: emailRows as unknown as EmailLogRow[],
