@@ -15,6 +15,7 @@
 
 import type { GroupPace, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
+import { markWaits } from '@/lib/plans/lap-waits';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { samePace as same } from '@/lib/plans/group-pace-text';
 
@@ -44,7 +45,7 @@ function enrichStep(step: WorkoutStep, copies: (WorkoutStep | undefined)[]): Wor
 /**
  * The pack copy of a week being sent to a watch, with `groupPaces` on every paced step.
  * `stored` is the plan row's `parsed_workouts`. A flat plan (one pace for everyone, or an
- * academy trainee's own week) has nothing to add and comes back unchanged.
+ * academy trainee's own week) has nothing to add and comes back unchanged. Where it waits for the lap button is marked here too (./lap-waits).
  */
 export function withGroupPaces(workouts: ParsedWorkout[], stored: unknown): ParsedWorkout[] {
   if (!stored || typeof stored !== 'object' || !('group1' in stored)) return workouts;
@@ -53,7 +54,7 @@ export function withGroupPaces(workouts: ParsedWorkout[], stored: unknown): Pars
   const grouped = normalizeParsedWorkouts(club ? splitIntoGroups({ workouts: club }) as Grouped : stored as Grouped);
   const byKey = (n: 1 | 2 | 3, key: string | undefined) =>
     key ? grouped[`group${n}`]?.workouts?.find((w) => w.workoutKey === key) : undefined;
-  return workouts.map((w) => {
+  return markWaits(workouts).map((w) => {
     const copies = ([1, 2, 3] as const).map((n) => byKey(n, w.workoutKey));
     if (copies.some((c) => !c || c.steps.length !== w.steps.length) || (club && copies.some((c) => c!.name !== w.name))) return w;
     return { ...w, steps: w.steps.map((s, i) => enrichStep(s, copies.map((c) => c!.steps[i]))) };

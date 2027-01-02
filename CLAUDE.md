@@ -169,6 +169,11 @@ slowest runs pack 3's list (`clubPaceGroupOf`), and its own pace is the triple b
 `3:40 (3:50) ((4:00)) (((4:10)))`, which every watch prints. In the app its target, and its score, are pack 3's. A fifth pack, or a fourth with no
 goal, makes the packs unclear again. Screens that draw packs 1 to 3 do not draw it.
 
+**Where a club workout waits for the lap button (owner, 2027-01-02).** The 2 km to the stairs that open a workout, and the last stride before a set, end
+when the runner presses, on Garmin and Apple. The stored plan keeps "2 ק״מ" and "3 × 20 שנ׳": `markWaits` (`lib/plans/lap-waits.ts`) says it inside
+`withGroupPaces`, and the converters build it. Anything that compares a workout with what was sent must start from `withGroupPaces` / `packWeekForWatch`,
+or from `markWaits`. A trainee's own week and the scores are not touched. Pinned by `lapWaits.test.ts`.
+
 ### "Did they do the workout" — four engines, not one
 
 A plan day is rarely one thing ("2 km easy, 20 km at 4:25, 8×15 s strides"), so several

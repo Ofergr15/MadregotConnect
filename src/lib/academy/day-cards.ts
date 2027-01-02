@@ -14,6 +14,7 @@ import { mainWorkoutOf, todayCard, type TodayCard } from './trainee-today';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
 import { withoutAccountMark } from '@/lib/garmin/account-change';
+import { markWaits } from '@/lib/plans/lap-waits';
 import { WATCH_TEXT, isWhatWasSent } from '@/lib/garmin/watch-text';
 import { bodyRev } from '@/lib/plan-builder/draft-version';
 import { movedFrom, nowKeyMark } from '@/lib/watch/session-day';
@@ -168,7 +169,8 @@ export function stillAsSent(plan: SentPlan, d: SentRow, today: string, key?: str
     // workout without it. A row like that, with only its heart rate changed since, reads as sent.
     const old = (s: WorkoutStep): WorkoutStep => ({ ...s, ...(s.targetType === 'heart_rate' ? { targetType: 'no_target' as const } : {}), ...(s.repeatSteps ? { repeatSteps: s.repeatSteps.map(old) } : {}) });
     const forms = WATCH_TEXT in (d.workout_data as object) ? [w] : [w, { ...w, steps: w.steps.map(old) }];
-    return forms.some(x => [true, false].some(paceTarget => isWhatWasSent(text => convertToGarminWorkout(x, {}, { paceTarget, text, note: true }), d.workout_data, same)));
+    // Club days in a trainee's week were sent with the lap button's waits (lib/plans/lap-waits).
+    return [...forms, ...markWaits(forms)].some(x => [true, false].some(paceTarget => isWhatWasSent(text => convertToGarminWorkout(x, {}, { paceTarget, text, note: true }), d.workout_data, same)));
   } catch { return false; } // cannot be built: it would not be sent like this
 }
 
