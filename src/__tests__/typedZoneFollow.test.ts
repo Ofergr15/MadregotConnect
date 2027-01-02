@@ -98,7 +98,7 @@ describe('what was sent in earlier words is no change', () => {
   });
   it('sent now, it carries a new mark and only the new words count', () => {
     const now = withTextMark(convertToGarminWorkout(gel, {})) as unknown as { watchText: number };
-    expect(now.watchText).toBe(3);
+    expect(now.watchText).toBe(4);
     expect(same(gel, now)).toBe(true);
     expect(same(gel, row(gel, 'ג׳ל אחרי 10:00', 3))).toBe(false);
   });

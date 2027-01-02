@@ -1,5 +1,6 @@
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
+import { markWaits } from '@/lib/plans/lap-waits';
 import type { GarminWorkout, GarminWorkoutStep } from '@/lib/garmin/types';
 import { serializeWatchWorkout, WATCH_WORKOUT_SCHEMA, type WatchStepV1, type WatchWorkoutV1 } from '@/lib/watch/serialize';
 
@@ -27,7 +28,7 @@ export function bonesOfDelivery(raw: unknown): string | null {
   return steps?.length ? JSON.stringify(steps.map(garminStep)) : null;
 }
 
-/** The same of a workout of the week, as each kind of watch gets it. */
+/** The same of a workout of the week, as each kind of watch gets it: with the lap button's waits, and as it was sent before there were any. */
 export function bonesOfWorkout(w: ParsedWorkout): string[] {
-  return [convertToGarminWorkout(w, {}, { paceTarget: false }), serializeWatchWorkout(w)].map(bonesOfDelivery).filter((b): b is string => b !== null);
+  return [...markWaits([w]), w].flatMap((x) => [convertToGarminWorkout(x, {}, { paceTarget: false }), serializeWatchWorkout(x)]).map(bonesOfDelivery).filter((b): b is string => b !== null);
 }

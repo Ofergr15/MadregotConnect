@@ -3,6 +3,7 @@ import { GarminWorkout, GarminWorkoutStep, StoredPaceProfile } from './types';
 import { formatPace, getPaceForZone, paceToMetersPerSecond } from './pace';
 import { groupPaceText, noteHoldsPace, notesWithoutPace } from '../plans/group-pace-text';
 import type { EarlierWords } from './watch-text';
+import { asOnWatch } from '../plans/lap-waits';
 import { suggestedName } from '../plans/plan-names';
 import { hrTargetOf } from '../academy/segments';
 import { watchRange, watchRangeKind } from '../academy/watch-range';
@@ -251,7 +252,7 @@ export function buildStepDescription(
   text?: EarlierWords
 ): string | undefined {
   const said = paceAndNote(step, paceProfile, text);
-  const upTo = text === 'before' ? undefined : upToText(step);
+  const upTo = step.until ? `· ${step.until}` : text === 'before' ? undefined : upToText(step);
   return upTo ? [said, upTo].filter(Boolean).join(' ') : said;
 }
 
@@ -319,7 +320,7 @@ export function convertToGarminWorkout(
   // One counter for the whole workout, handed down through the repeat groups, so
   // stepOrder/stepId are unique across every step Garmin will render.
   const num: StepNumbering = { order: 0, id: 0 };
-  const workoutSteps: GarminWorkoutStep[] = workout.steps.map((step) =>
+  const workoutSteps: GarminWorkoutStep[] = asOnWatch(workout, !!opts.text).steps.map((step) =>
     convertStep(step, paceProfile, num, opts)
   );
 

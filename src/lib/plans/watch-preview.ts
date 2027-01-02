@@ -11,6 +11,7 @@
 
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { watchStepText } from '@/lib/garmin/converter';
+import { asOnWatch } from '@/lib/plans/lap-waits';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 
@@ -48,7 +49,7 @@ export function previewSessions(sessions: ParsedWorkout[], grouped: unknown): Pa
 }
 
 export function previewItems(w: ParsedWorkout): PreviewItem[] {
-  return w.steps.map((s) =>
+  return asOnWatch(w).steps.map((s) =>
     s.repeatSteps?.length ? { repeat: s.repeatCount || 1, lines: s.repeatSteps.map(line) } : line(s),
   );
 }
