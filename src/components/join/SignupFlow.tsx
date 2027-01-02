@@ -14,9 +14,12 @@ import { clearDraft, readDraft, saveDraft, withoutMedical } from '@/lib/form-dra
 import { useStepHistory } from '@/lib/use-step-history';
 import { helpWhatsAppHref } from '@/lib/help-whatsapp';
 import { numberOnly } from '@/lib/academy/intake';
+import { getSupabase } from '@/lib/supabase/client';
 import { signOutEverywhere } from '@/lib/auth/sign-out';
 import { trackOnb } from '@/lib/onboarding/track';
 import { DOOR_GRID, DoorSide, FOCUS, INPUT, PRIMARY, WhoWeAre } from './door';
+import { AlreadyIn } from '@/components/auth/AccountChoice';
+import { EntryGuide, NextSteps, useGuide, wayOf } from './AfterSignup';
 import { TrackIcon } from './TrackIcon';
 import {
   EMPTY, HEALTH_STORED, PACK_RANGES, TRACK_NAME, academyBody, ageNow, clubBody, isAcademy, isMinor, problemsIn, stepsOf, u21Body,
@@ -75,6 +78,9 @@ export function SignupFlow({ initialTrack, u21, src = 'join', invite, noAccount 
   const [typoIn, setTypoIn] = useState('');
   const [busy, setBusy] = useState(false);
   const [end, setEnd] = useState<End | null>(null);
+  const guide = useGuide();
+  /** Somebody is signed in on this device: their name, maybe empty. null = nobody, or they chose to fill the form. */
+  const [member, setMember] = useState<string | null>(null);
   const sending = useRef(false);
   const title = useRef<HTMLHeadingElement>(null);
   const today = israelToday();
@@ -116,6 +122,10 @@ export function SignupFlow({ initialTrack, u21, src = 'join', invite, noAccount 
       setTrack(d.track); setA({ ...startOf(d.track), ...d.a }); setNoMarathon(d.noMarathon);
       const at = resume();
       if (at && stepsOf(d.track, d.noMarathon).includes(at)) setStep(at);
+    }
+    // A member here already: on Android the installed site opens every link of ours, the sign-up's too. Said before the form, not after it.
+    else if (!invite && !noAccount && localStorage.getItem('athlete_id')) {
+      void getSupabase().auth.getSession().then(({ data }) => { if (data.session) setMember(localStorage.getItem('athlete_name') || ''); }).catch(() => {});
     }
     const signedIn = noAccount ? readDraft<Known>(SIGNED_IN_AS_KEY) : null;
     // That sign-in opened no account, so it is not left open behind the form. Only what /auth/resolve left says there was one.
@@ -421,6 +431,7 @@ export function SignupFlow({ initialTrack, u21, src = 'join', invite, noAccount 
   const signIn = '/?signin=1';
   const help = helpWhatsAppHref(t('addressAsk'));
 
+  if (member !== null) return <AlreadyIn name={member} onStay={() => window.location.assign('/feed')} onForm={() => setMember(null)} />;
   return (
     <div className={cn('ph-no-capture min-h-viewport bg-[#F6F5F1] font-normal text-ink-900', DOOR_GRID)} data-signup data-testid="signup-flow">
       <div className="mx-auto flex min-h-viewport w-full max-w-[520px] flex-col">
@@ -433,11 +444,12 @@ export function SignupFlow({ initialTrack, u21, src = 'join', invite, noAccount 
           className="relative -mt-6 flex flex-1 flex-col rounded-t-[28px] bg-[#F6F5F1] lg:mt-0 lg:rounded-none lg:pt-4">
           {!end && <Image src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="mx-auto mb-2 hidden h-11 w-auto lg:block" />}
           {!end && <div className="hidden px-2.5 lg:block"><Back at={at} steps={steps} go={go} words={t('back')} /></div>}
-          {end ? (
+          {end && guide.open ? <EntryGuide way={wayOf(ageNow(a, today))} onBack={guide.hide} /> : end ? (
             <div className="px-6 pt-[26px] text-center">
               <Image src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="mx-auto h-11 w-auto" />
               <h1 ref={title} tabIndex={-1} className="mt-[18px] text-[30px] font-bold leading-[1.15] tracking-tight focus:outline-none">{t(`end.${end}.title`)}</h1>
               <p role="status" className="mt-2 text-[17px] leading-relaxed text-[#55555B]">{t(`end.${end}.line`)}{end !== 'u21' && end !== 'addressKept' && <><br /><bdi dir="ltr">{a.email.trim().toLowerCase()}</bdi></>}</p>
+              {(end === 'new' || end === 'pending') && <NextSteps way={wayOf(ageNow(a, today))} onGuide={guide.show} />}
             </div>
           ) : (
             <>
@@ -458,7 +470,7 @@ export function SignupFlow({ initialTrack, u21, src = 'join', invite, noAccount 
             </>
           )}
           <div className="h-5 flex-1" />
-          <div className="sticky bottom-0 z-10 bg-[#F6F5F1] px-6 pb-[max(14px,env(safe-area-inset-bottom))] pt-3">
+          <div hidden={!!end && guide.open} className="sticky bottom-0 z-10 bg-[#F6F5F1] px-6 pb-[max(14px,env(safe-area-inset-bottom))] pt-3">
             {typo && !end && (
               <div role="alert" className="mb-2.5 rounded-xl bg-[#FFF4DC] px-3.5 py-3 text-center">
                 <p className="text-base font-semibold">{t.rich('typoAsk', { email: typo, ltr: (c) => <bdi dir="ltr" className="font-bold">{c}</bdi> })}</p>
