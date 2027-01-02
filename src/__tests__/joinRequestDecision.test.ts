@@ -50,6 +50,14 @@ vi.mock('@/lib/auth-session', () => ({
   authError: (r: { status: number; error: string }) => new Response(JSON.stringify({ error: r.error }), { status: r.status }),
 }));
 
+let manages = true;
+vi.mock('@/lib/academy/pairing-server', async (orig) => ({
+  ...(await orig<object>()),
+  requireAcademyManager: async () => ({ denied: manages ? null : new Response(null, { status: 403 }), caller: {} }),
+}));
+vi.mock('@/lib/academy/from-request', () => ({
+  academyPlaces: async () => ({ coaches: [{ id: 'c1', name: 'Coach One' }], packs: [{ id: 'a', n: 10, name: 'A', purpose: null, coachId: 'c1', goalSec: 5 * 3600 }] }),
+}));
 vi.mock('@/app/api/admin/registrations/approve/route', () => ({
   POST: async (req: Request) => {
     forwardedBodies.push(await req.json());
@@ -106,6 +114,15 @@ describe('GET /api/admin/join-requests', () => {
     expect(res.status).toBe(403);
     expect(dbCalls).toBe(0);
   });
+  it('slower than every club pack: the academy pack and its coach, for whoever runs the academy alone', async () => {
+    rows.signup_requests = [{ id: 'r9', email: 'slow@example.com', status: 'pending', group_id: null, created_at: '2027-01-02T08:00:00Z', intake: { bestDistance: 'marathon', bestSeconds: 4 * 3600 } }];
+    const ask = async () => (await (await GET(new Request('https://x.test/api/admin/join-requests'))).json()).requests[0];
+    manages = true;
+    expect(await ask()).toMatchObject({ suggestion: { kind: 'academy' }, academyRecommendation: { kind: 'pack', packId: 'a', coachId: 'c1', coachName: 'Coach One' } });
+    manages = false;
+    expect(await ask()).not.toHaveProperty('academyRecommendation');
+  });
+
   it('lists pending requests with the pace suggestion', async () => {
     const res = await GET(new Request('https://x.test/api/admin/join-requests'));
     const body = await res.json();
