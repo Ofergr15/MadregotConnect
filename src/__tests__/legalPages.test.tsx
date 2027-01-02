@@ -12,6 +12,8 @@ vi.mock('@/i18n/locale', () => ({ getLocaleFromCookie: async () => cookieLocale 
 
 const { default: PrivacyPage } = await import('@/app/privacy/page');
 const { default: SupportPage } = await import('@/app/support/page');
+const { default: TermsPage } = await import('@/app/terms/page');
+const { copyrightYears } = await import('@/lib/legal/copyright');
 const { isPublicPath } = await import('@/lib/public-paths');
 const { lintHebrewCopy } = await import('@/lib/i18n/he-copy-lint');
 const { U21_MIN_AGE, U21_MAX_AGE } = await import('@/lib/u21/intake');
@@ -31,6 +33,7 @@ describe('legal pages', () => {
   it('are public: no sign-in, no maintenance cover', () => {
     expect(isPublicPath('/privacy')).toBe(true);
     expect(isPublicPath('/support')).toBe(true);
+    expect(isPublicPath('/terms')).toBe(true);
   });
 
   it('Hebrew by default (cookie), English by ?lang=en whatever the cookie says', async () => {
@@ -56,7 +59,7 @@ describe('legal pages', () => {
   });
 
   it('he and en say the same things: same sections, same number of points', () => {
-    for (const page of ['privacy', 'support'] as const) {
+    for (const page of ['privacy', 'support', 'terms'] as const) {
       const h = he.legalPages[page] as Copy;
       const e = en.legalPages[page] as Copy;
       expect(e.sections.map((s) => [!!s.body, s.items?.length ?? 0])).toEqual(h.sections.map((s) => [!!s.body, s.items?.length ?? 0]));
@@ -64,7 +67,7 @@ describe('legal pages', () => {
   });
 
   it('English copy has no Hebrew except the language switch; Hebrew copy passes the house lint', () => {
-    for (const page of ['privacy', 'support'] as const) {
+    for (const page of ['privacy', 'support', 'terms'] as const) {
       const e = en.legalPages[page] as Copy & Record<string, unknown>;
       expect(strings(e).filter((s) => HEB.test(s) && s !== e.switchTo)).toEqual([]);
       const h = he.legalPages[page] as Copy & Record<string, unknown>;
@@ -119,6 +122,23 @@ describe('legal pages', () => {
     expect(en0).toMatch(/email address at the bottom of this page/);
     expect(en.legalPages.privacy.updated).toBe('Last updated: December 27, 2026');
     expect(he.legalPages.privacy.updated).toBe('עודכן: 27 בדצמבר 2026');
+  });
+
+  it('the copyright years start in 2026 and follow the calendar', () => {
+    expect(copyrightYears(new Date('2026-12-01T12:00:00Z'))).toBe('2026');
+    expect(copyrightYears(new Date('2027-01-02T12:00:00Z'))).toBe('\u20662026–2027\u2069');
+  });
+
+  it('every legal page carries the copyright line, and the terms leave out what belongs to others', async () => {
+    for (const Page of [PrivacyPage, SupportPage, TermsPage]) {
+      const v = render(await Page(sp('en')));
+      expect(v.getByTestId('legal-copyright').textContent).toBe(`© ${copyrightYears()} Ofer Grosfeld. All rights reserved.`);
+      cleanup();
+    }
+    const v = render(await TermsPage(sp('he')));
+    expect(v.getByRole('heading', { level: 1 }).textContent).toBe(he.legalPages.terms.title);
+    expect(v.container.textContent).toContain('חוץ מקוד ומחומרים של אחרים');
+    expect(v.getByTestId('legal-copyright').textContent).toBe(`© ${copyrightYears()} עופר גרוספלד. כל הזכויות שמורות.`);
   });
 
   it('has no axe issues', async () => {

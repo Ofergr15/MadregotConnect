@@ -11,4 +11,6 @@ export const LINKS = {
   online: '/register?onb=v2&path=academy&track=online',
   u21: '/u21',
   business: '/support',
+  terms: '/terms',
+  privacy: '/privacy',
 } as const;
