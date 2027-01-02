@@ -16,7 +16,6 @@ import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { approvalWhatsAppText } from '@/lib/install/flag';
 import { mailNotSentKey, requestMail, type MailNotSentKey, type RequestMail } from '@/lib/onboarding/approve-mail';
 import { approveRefusal, type ApproveRefusal } from '@/lib/academy/approve-refusal';
-import { ToAcademySheet } from '@/components/admin/ToAcademySheet';
 import { ApproveRefused } from '@/components/admin/ApproveRefused';
 import { Button, Card, EmptyState, Skeleton, SaveFailed } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
@@ -70,8 +69,6 @@ interface QueueResponse {
   canApprove: boolean;
   /** Admin only, and separately from canApprove — see the remove route's header. */
   canRemove?: boolean;
-  /** May let a request into the academy instead: approves, and manages the academy. */
-  managesAcademy?: boolean;
   members: EntryQueueMember[];
   /** /register applicants with no athlete row yet — see PendingSignupRequest. */
   orphanRequests?: PendingSignupRequest[];
@@ -165,9 +162,6 @@ export default function EntryQueuePage() {
   const [orphanGroup, setOrphanGroup] = useState<Record<string, string>>({});
   const [declining, setDeclining] = useState<PendingSignupRequest | null>(null);
   // …and what the answer to an approval says about the mail to them.
-  // Asked for a pack of the club, and goes to the academy instead: only for whoever may approve and manages the academy.
-  const [toAcademy, setToAcademy] = useState<PendingSignupRequest | null>(null);
-  const [nowInAcademy, setNowInAcademy] = useState<Array<{ id: string; who: string; coach: string | null; pack: string | null; mailed: boolean }>>([]);
   const [orphanMail, setOrphanMail] = useState<Record<string, RequestMail>>({});
   const [orphanResult, setOrphanResult] = useState<Record<string, 'approved' | 'rejected' | 'changed' | 'failed' | null>>({});
   // People approved on this visit, with their link: the card itself leaves the list
@@ -200,7 +194,6 @@ export default function EntryQueuePage() {
   const maintenanceOn = !!data?.maintenance;
   const canApprove = !!data?.canApprove;
   const canRemove = !!data?.canRemove;
-  const managesAcademy = !!data?.managesAcademy;
 
   const orphans = useMemo(() => data?.orphanRequests || [], [data]);
   const groups = useMemo(() => data?.groups || [], [data]);
@@ -486,13 +479,6 @@ export default function EntryQueuePage() {
           </Button>
         </div>
       )}
-      {canApprove && managesAcademy && (
-        <button type="button" onClick={() => setToAcademy(r)} disabled={busyId === r.id}
-          className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-pill border border-page bg-card px-3 text-sm font-bold text-ink-700 disabled:opacity-50">
-          <GraduationCap className="h-4 w-4" />
-          {t('toAcademy')}
-        </button>
-      )}
       {orphanResult[r.id] && (
         <p
           className={cn(
@@ -678,16 +664,6 @@ export default function EntryQueuePage() {
   const notMailed = justApproved.filter((a) => a.mail.notSent);
   return (
     <div className="space-y-5">
-      {nowInAcademy.length > 0 && (
-        <Card variant="solid" className="border border-accent-600/30 bg-accent-600/5" dir="rtl">
-          {nowInAcademy.map((a) => (
-            <p key={a.id} className="text-sm font-semibold text-ink-700">
-              {t(a.pack ? 'toAcademyDonePack' : 'toAcademyDone', { who: a.who, coach: a.coach ?? '', pack: a.pack ?? '' })}{' '}
-              <span className="font-normal text-ink-500">{t(a.mailed ? 'toAcademyMailed' : 'toAcademyNotMailed')}</span>
-            </p>
-          ))}
-        </Card>
-      )}
       {justApproved.length > 0 && (
         <Card variant="solid" className="border border-accent-600/30 bg-accent-600/5" dir="rtl">
           <p className="text-sm font-black text-ink-700">{t('approvedNow')}</p>
@@ -891,18 +867,6 @@ export default function EntryQueuePage() {
         onClose={() => setDeclining(null)}
         onReject={(reason) => { if (declining) void decideOrphan(declining, 'reject', reason); }}
       />
-      {toAcademy && (
-        <ToAcademySheet
-          request={toAcademy}
-          onClose={() => setToAcademy(null)}
-          onDone={(done) => {
-            const r = toAcademy;
-            setToAcademy(null);
-            if (done) setNowInAcademy((prev) => [{ id: r.id, who: r.fullName || r.email, ...done }, ...prev.filter((p) => p.id !== r.id)]);
-            mutate();
-          }}
-        />
-      )}
       {visibleOrphans.length > 0 && (
         <div className="space-y-3">
           {visibleOrphans.map((r) => {

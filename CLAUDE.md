@@ -1212,7 +1212,7 @@ redirect to it. A Strava sign-in nobody in the club matches writes **no row and 
 club knows goes to `/?signin=1`. The logo has one place: centred, 44px, under the photo (`door.tsx`). Pinned by `src/__tests__/oneSignupForm.test.tsx`.
 
 Recorded change, **2027-01-02** (Ofer's ask): `/api/admin/registrations/to-academy` lets a request for the club straight into the academy, with a coach and an
-academy pack and **no club pack** (`lib/academy/from-request.ts`). For an approver who also manages the academy; the GET gives them the coaches' names and the packs.
+academy pack and **no club pack** (`lib/academy/from-request.ts`). For an approver who also manages the academy; the GET gives them the coaches' names and the packs. The screen is the iPhone app's only (Ofer, same day: the website gets no new screens).
 The card goes through `acceptAction`, the one acceptance. Contract `docs/native-contracts/request-to-academy.md`, pinned by `src/__tests__/requestToAcademy.test.ts`.
 
 Recorded exposure change, **2027-01-02**: `GET /api/setup` gives the caller alone, from the session, what their own sign-up form said:
