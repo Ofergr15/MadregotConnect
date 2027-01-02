@@ -19,6 +19,9 @@ const nextConfig = {
   // (`next typegen` + `npm run typecheck`), so the CI build skips Next's second, slower
   // TypeScript pass (~2.5 min). Unset everywhere else: Vercel and local builds still type-check.
   typescript: { ignoreBuildErrors: process.env.NEXT_BUILD_SKIP_TYPECHECK === '1' },
+  // Next 16.3 keeps Turbopack's work of one build for the next. Starting from production's own saved copy, two deployments of 2.1.2027 ran out of
+  // the build machine's 8 GB, while the same commits built from nothing passed. Without it a build starts clean, every time, and peaks around 5 GB.
+  experimental: { turbopackFileSystemCacheForBuild: false },
   // resvg loads a platform-specific native binding at runtime.
   serverExternalPackages: ['@resvg/resvg-js', 'pdfjs-dist'],
   // Next 16 blocks cross-origin dev chunks by default. Allow the stable ngrok
