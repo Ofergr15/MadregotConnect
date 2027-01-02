@@ -51,7 +51,7 @@ describe('the list', () => {
   it('counts and names; a name opens the person', () => {
     h.data = { teamsWithoutPack: [{ athleteId: 'a', name: 'Name a', byForm: false }, { athleteId: 'b', name: 'Name b', byForm: true }], onlineWithPack: [] };
     const onSelect = show();
-    expect([...document.querySelectorAll('summary')].map((s) => s.textContent)).toEqual(['אקדמיה בדבוקות, בלי דבוקה (2)']);
+    expect([...document.querySelectorAll('summary')].map((s) => s.textContent)).toEqual(['אקדמיה TEAMS, בלי דבוקה (2)']);
     fireEvent.click(document.querySelectorAll('li button')[1]);
     expect(onSelect).toHaveBeenCalledWith('b');
     expect(document.querySelectorAll('li')[1].textContent).toContain(he.academyShell.trackByForm);

@@ -104,7 +104,7 @@ export async function leaveThread(
 /** The reason on a history row that only the removal wrote (manage-server's undo reads it too). */
 export const LEFT_REASON = 'הוסר מהאקדמיה';
 
-/** After the reason on a history row: the track they left with. */
+/** After the reason on a history row: the track they left with. Stored and read back, never shown: the words stay when the screens' names change. */
 const LEFT_WORDS = ' · המסלול היה: ';
 const LEFT_TRACK = { online: `${LEFT_WORDS}אקדמיה אונליין`, frontal: `${LEFT_WORDS}אקדמיה בדבוקות` } as const;
 

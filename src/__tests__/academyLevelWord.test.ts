@@ -47,7 +47,7 @@ describe('the academy says level, not pack', () => {
       'testAnalysisSheet', 'traineeHeader', 'traineeSetup'] as const;
     const texts = (v: unknown): string[] => (typeof v === 'string' ? [v] : Object.values(v as object).flatMap(texts));
     // The name of a track, as the owner chose it (25.12, lib/academy/online.ts): only that name, whole, in that one place.
-    expect([he.traineeSetup.track_frontal, en.traineeSetup.track_frontal]).toEqual(['אקדמיה בדבוקות', 'Academy in the packs']);
+    expect([he.traineeSetup.track_frontal, en.traineeSetup.track_frontal]).toEqual(['אקדמיה TEAMS', 'Academy TEAMS']);
     // Bringing in a day of the CLUB's week asks for one of the club's three paces, and those are packs (763c5749e).
     expect([he.academyPlanComposer.groupLane, en.academyPlanComposer.groupLane]).toEqual(['{mark} דבוקה {lane}', '{mark} Pack {lane}']);
     const without = (all: typeof he) => ({ ...all, traineeSetup: { ...all.traineeSetup, track_frontal: '' }, academyPlanComposer: { ...all.academyPlanComposer, groupLane: '' } });

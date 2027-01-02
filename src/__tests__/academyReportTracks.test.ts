@@ -26,14 +26,14 @@ describe('the weekly report by track', () => {
   it('trainees and workouts of each track, under 21 in the total alone', async () => {
     expect((await buildWeeklyReport('2026-12-13')).tracks).toEqual({ teams: { trainees: 1, planned: 6, done: 5 }, online: { trainees: 1, planned: 4, done: 3 }, unknown: { trainees: 1, planned: 4, done: 3 } });
     const mail = await html();
-    expect(mail).toContain('אקדמיה בדבוקות: 1 מתאמן · 5 מתוך 6');
+    expect(mail).toContain('אקדמיה TEAMS: 1 מתאמן · 5 מתוך 6');
     expect(mail).toContain('עוד לא נבחר: 1 מתאמן · 3 מתוך 4');
   });
   it('off, in a coach\'s own preview, or not read: the report is as before', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     h.on = false;
     const before = await html();
-    expect(before).not.toContain('אקדמיה בדבוקות');
+    expect(before).not.toContain('אקדמיה TEAMS');
     h.on = true; h.fail = true;
     expect(await html()).toBe(before);
     h.fail = false;

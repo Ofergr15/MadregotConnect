@@ -1025,7 +1025,7 @@ export function academyWeeklyReportEmail(params: AcademyWeeklyReportParams): { s
   // Nobody had a planned workout: one line says so, in place of a percent of nothing (`academy_report_no_plan`).
   const noneLine = 'בשבוע שעבר לא היו אימונים מתוכננים באקדמיה.';
 
-  const trackLines = params.tracks ? ([['teams', 'אקדמיה בדבוקות'], ['online', 'אקדמיה אונליין'], ['unknown', 'עוד לא נבחר']] as const)
+  const trackLines = params.tracks ? ([['teams', 'אקדמיה TEAMS'], ['online', 'אקדמיה ONLINE'], ['unknown', 'עוד לא נבחר']] as const)
     .map(([key, name]) => ({ name, ...params.tracks![key] })).filter((x) => x.trainees > 0)
     .map((x) => `
           <div style="color: #4F4F4F; font-size: 13px;">${x.name}: ${x.trainees} ${x.trainees === 1 ? 'מתאמן' : 'מתאמנים'} · ${x.done} מתוך ${x.planned}</div>`).join('') : '';

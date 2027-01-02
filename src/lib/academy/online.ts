@@ -31,7 +31,7 @@ export const EVENTS_LIMIT = 10;
 
 export type AcademyTrack = 'frontal' | 'online';
 
-/** 'frontal' is the academy inside the packs, on the screens "אקדמיה בדבוקות" (owner, 25.12); never the club's own packs.
+/** 'frontal' is the academy inside the packs, on the screens "אקדמיה TEAMS" (owner, 25.12); never the club's own packs.
  *  NULL / anything unknown = frontal: every academy member before 411 is frontal. */
 export function trackOf(v: unknown): AcademyTrack {
   return v === 'online' ? 'online' : 'frontal';

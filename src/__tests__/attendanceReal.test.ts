@@ -73,7 +73,7 @@ describe('online trainees apart (academy_online_apart)', () => {
   it('said: a heading of their own, out of the academy\'s number, and nobody calls them missing', () => {
     const d = at(true);
     expect([laneOf(d.people.on), laneOf(d.people.t)]).toEqual(['online', 'academy']);
-    expect([laneSize(d.sizes, 'academy'), laneSize(d.sizes, 'online'), laneLabel('online')]).toEqual([1, 1, 'אקדמיה אונליין']);
+    expect([laneSize(d.sizes, 'academy'), laneSize(d.sizes, 'online'), laneLabel('online')]).toEqual([1, 1, 'אקדמיה ONLINE']);
     expect(week(d).missing.map((m) => m.id)).toEqual(['t']);
   });
 });

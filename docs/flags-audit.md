@@ -450,17 +450,17 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_sponsors` | חסויות: כרטיס נותני חסות בבית המועדון ובעמוד אירוע | off |  | `app/api/sponsors/route.ts`, `lib/sponsors/manage-server.ts`, `lib/sponsors/sponsors.ts` | — | — | — | server-gated |
 | `watch_plan_diff_log` | שליחה לשעון: רישום כשהאימון שונה מהתוכנית | off |  | `lib/watch/plan-diff.ts` | — | `lib/garmin/push-week.ts`, `lib/watch/types.ts` | — | server-gated |
 | `native_season_change` | מעבר עונה: אישור דבוקה ופתיחת עונה | off |  | `app/api/admin/season/next/route.ts`, `app/api/season/next/route.ts`, `lib/season/change.ts` | — | `app/api/admin/season/next/open/route.ts` | — | server-gated |
-| `native_academy_online` | האקדמיה אונליין: תוכן, זום ויעדים אישיים (אפליקציה) | off |  | `lib/academy/online-server.ts`, `lib/academy/online.ts` | — | `app/api/academy/online/track/route.ts` | — | server-gated |
-| `academy_track_choice` | אקדמיה: בחירת מסלול לכל מתאמן, אקדמיה בדבוקות או אונליין (מנהל האקדמיה) | on |  | `lib/academy/online-server.ts`, `lib/academy/online.ts` | — | `app/api/academy/online/track/route.ts` | — | server-gated |
+| `native_academy_online` | האקדמיה ONLINE: תוכן, זום ויעדים אישיים (אפליקציה) | off |  | `lib/academy/online-server.ts`, `lib/academy/online.ts` | — | `app/api/academy/online/track/route.ts` | — | server-gated |
+| `academy_track_choice` | אקדמיה: בחירת מסלול לכל מתאמן, TEAMS או ONLINE (מנהל האקדמיה) | on |  | `lib/academy/online-server.ts`, `lib/academy/online.ts` | — | `app/api/academy/online/track/route.ts` | — | server-gated |
 | `academy_track_from_form` | אקדמיה: מסלול לפי הטופס, כשהצוות עוד לא בחר | off |  | `lib/academy/track-rule.ts` | `components/academy/TrackPacks.tsx` | `app/api/academy/summary/route.ts`, `app/api/academy/track-packs/route.ts` +10 | — | server-gated |
-| `academy_online_apart` | אקדמיה: מתאמני אונליין בנפרד מהאימונים של המועדון | off |  | `lib/academy/online-apart.ts` | — | `app/api/attendance/real/route.ts`, `app/api/attendance/route.ts` +3 | — | server-gated |
+| `academy_online_apart` | אקדמיה: מתאמני ONLINE בנפרד מהאימונים של המועדון | off |  | `lib/academy/online-apart.ts` | — | `app/api/attendance/real/route.ts`, `app/api/attendance/route.ts` +3 | — | server-gated |
 | `academy_track_audience` | אקדמיה: הודעה או סקר למסלול אחד | off |  | `lib/academy/track-audience.ts` | — | `app/api/academy/track-audience/route.ts` | — | server-gated |
 | `coach_cover` | אקדמיה: מאמן מחליף לימים שבהם המאמן לא נמצא (לכל המועדון) | off |  admin-only | `lib/academy/coach-cover.ts` | — | `app/api/academy/coach-cover/route.ts`, `components/academy/AcademyThreadPanel.tsx` +3 | — | server-gated |
 | `native_academy_track_marks` | אקדמיה: סימון המסלול ברשימות (אפליקציה) | off |  | `lib/academy/online.ts` | — | `lib/academy/online-server.ts` | — | server-gated |
 | `academy_no_plan_said` | אקדמיה: "אין תוכנית" ברשימת המתאמנים ובשבוע שלהם באתר, למי שאין לו דבוקה ולא שבוע משלו | off |  | `lib/academy/no-plan-said.ts` | — | `app/api/academy/adherence/route.ts`, `app/api/academy/members/route.ts` | — | server-gated |
 | `native_no_plan_said` | אקדמיה: "אין תוכנית" וכפתור לכתיבת השבוע למי שאין לו דבוקה ולא שבוע משלו (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_academy_track_audience` | אקדמיה: הודעה למסלול אחד (אפליקציה) | off |  | — | — | — | — | catalog-only |
-| `native_academy_form_track` | טופס האקדמיה לפי מסלול: מי שבחר רק אונליין לא נשאל על רמה, וגם מי שכבר מתאמן נשאל על המסלול (אפליקציה; גם לפני כניסה) | off | yes | — | — | — | — | catalog-only |
+| `native_academy_form_track` | טופס האקדמיה לפי מסלול: מי שבחר ONLINE לא נשאל על רמה, וגם מי שכבר מתאמן נשאל על המסלול (אפליקציה; גם לפני כניסה) | off | yes | — | — | — | — | catalog-only |
 | `native_academy_hub` | מרכז האקדמיה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `ai_week_suggest` | הצעה לשבוע הבא לדבוקה (מאמן) | off |  | `lib/coach/week-suggestion-server.ts`, `lib/coach/week-suggestion.ts` | — | — | — | server-gated |
 | `native_club_records_partial` | שיאים: מציג חלק בזמן טעינה | off |  | — | — | — | — | catalog-only |
@@ -739,8 +739,8 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_connect_both_line` | שעון וסנכרון: שורה שמומלץ לחבר גם את Garmin וגם את Strava (אפליקציה) | off |  | — | — | `lib/features/app-build.ts` | — | catalog-only |
 | `native_choose_pack_no_plan` | השבוע: הכרטיס "עוד לא נבחרה דבוקה" גם בשבוע בלי תוכנית (אפליקציה; להפעיל יחד עם watch_week_needs_pack) | off |  | — | — | — | — | catalog-only |
 | `native_first_week_connect` | השבוע: הכרטיס "חיבור שעון" בשבוע שאין בו תוכנית, למי שלא חיברו שום מקור (אפליקציה) | off |  | — | — | — | — | catalog-only |
-| `native_online_home_more` | דף הבית של מתאמני אונליין: שאלות קצרות, מבחנים, עדכון קצב, השאלה שאחרי ריצה, ושורת שיחה גם בלי מאמן (אפליקציה) | off |  | — | — | — | — | catalog-only |
-| `native_trainee_contact_more` | ניהול › אקדמיה: שיחה, חיוג, וואטסאפ והחלפת מאמן בעמוד המתאמן ובחלון של מתאמן אונליין (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_online_home_more` | דף הבית של מתאמני ONLINE: שאלות קצרות, מבחנים, עדכון קצב, השאלה שאחרי ריצה, ושורת שיחה גם בלי מאמן (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_trainee_contact_more` | ניהול › אקדמיה: שיחה, חיוג, וואטסאפ והחלפת מאמן בעמוד המתאמן ובחלון של מתאמן ONLINE (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_trainee_menu_page` | ניהול › אקדמיה: תפריט שלוש הנקודות של המתאמן בעמוד הראשי במקום בעמוד השבוע (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_trainee_week_ways` | עורך השבוע של מתאמן: "איך מתחילים?" בשבוע ריק, ואימון מהספר או משורה אחת, אל הטיוטה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_one_share_sheet` | שיתוף: גיליון אחד לכל מה שהאפליקציה משתפת, קודם לאן ואז תצוגה של מה שיוצא (אפליקציה) | off |  | — | — | — | — | catalog-only |
