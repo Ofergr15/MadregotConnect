@@ -1171,7 +1171,7 @@ somebody who was removed. Switch off: as before. Contract `docs/native-contracts
 Recorded exposure change, **2026-12-28** (item 167; flag `usage_view`, **default off**, admin-only to switch): `GET /api/admin/usage`
 gives **the super user alone**, from the verified session and never while viewing as somebody, who opened the app and the website: totals
 by pack, role and version, and one line per member with only what an admin's people screen shows already (name, pack, role, last opening,
-last opening of the website in 30 days, notifications on or off); a person's version is in the totals alone. An admin gets 403. It reads only what is stored already and collects nothing: no screens, minutes,
+last opening of the website in 30 days, notifications on or off) and, since 2027-01-02 by the owner's ask, the build of the iPhone app they opened last (`lib/monitor/app-build.ts`: `GET /api/auth/me` keeps the build of the app's own user agent in `client_events`, kind `app_open`, also for whoever has notifications off). An admin gets 403. No screens, minutes,
 place, IP, device name, phone number or e-mail address. **Named only when known to be 21 or more** (`surelyNotU21`); the rest are in the
 numbers, and so is whoever has admin as their main role (the people screen leaves them out); the answer says how many of each. The page
 carries `ph-no-capture`. A list past 500 says how many are missing. The answer never rests on the device

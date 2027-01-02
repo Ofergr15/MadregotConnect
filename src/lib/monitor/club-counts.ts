@@ -4,6 +4,7 @@ import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { COACH_ID } from '@/lib/constants';
 import { errorCode } from '@/lib/errors/swallowed';
 import { isMember } from '@/lib/groups/pack-manage-right';
+import { appBuilds } from './app-build';
 import { pushReach } from '@/lib/push';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { israelToday } from '@/lib/utils';
@@ -31,7 +32,7 @@ export interface ClubCounts {
   /** Sign-up forms sent today, whatever became of them. */
   signups_today: number;
   signups_waiting: number;
-  /** Members by the version their newest iPhone reported: "2.41.506+55:12,2.41.506+53:3". Only digits, dots and "+". */
+  /** Members by the build of the iPhone app they opened last (app-build.ts): "64:12,57:3". Only digits and dots. */
   app_versions: string;
 }
 
@@ -39,26 +40,17 @@ interface Member {
   id: string; status: string | null; approved: boolean | null;
   first_seen_at: string | null; last_seen_at: string | null; garmin: boolean | null;
 }
-interface Phone { athlete_id: string; app_version: string | null; last_seen_at: string | null }
 
 const DAY = 86_400_000;
-/** What the iPhone registers with: "2.41.506(55)", the build in brackets. Older rows may hold "2.41.506" or "2.41.506+55". */
-const VERSION = /^(\d+(?:\.\d+){0,3})(?:\+(\d{1,6}(?:\.\d{1,6})?)| ?\((\d{1,6}(?:\.\d{1,6})?)\))?$/;
-const versionOf = (raw: string | null): string | null => {
-  const m = VERSION.exec(raw?.trim() ?? '');
-  return m && (m[2] || m[3] ? `${m[1]}+${m[2] || m[3]}` : m[1]);
-};
-
 /** Throws when any part was not read: a number that is quietly too small would be read as people leaving. */
 export async function clubCounts(db: Db, now = new Date()): Promise<ClubCounts> {
   const today = israelToday(now);
   const isToday = (iso: string | null) => !!iso && israelToday(new Date(iso)) === today;
-  const [rows, tests, phones, forms, waiting] = await Promise.all([
+  const [rows, tests, builds, forms, waiting] = await Promise.all([
     fetchAllRows<Member>((from, to) => db.from('athletes')
       .select('id, status, approved, first_seen_at, last_seen_at, garmin:has_garmin').eq('coach_id', COACH_ID).order('id').range(from, to)),
     testAccountIds(db, { orThrow: true }),
-    fetchAllRows<Phone>((from, to) => db.from('athlete_devices')
-      .select('athlete_id, app_version, last_seen_at').is('revoked_at', null).order('id').range(from, to)),
+    appBuilds(db, now),
     fetchAllRows<{ created_at: string }>((from, to) => db.from('signup_requests')
       .select('created_at').gte('created_at', new Date(now.getTime() - DAY - 3_600_000).toISOString()).order('id').range(from, to)),
     fetchAllRows<{ id: string }>((from, to) => db.from('signup_requests').select('id').eq('status', 'pending').order('id').range(from, to)),
@@ -68,15 +60,8 @@ export async function clubCounts(db: Db, now = new Date()): Promise<ClubCounts> 
   const reach = await pushReach([...ids]);
   if (!reach) throw new Error('push devices were not read');
 
-  const newest = new Map<string, Phone>();
-  for (const p of phones) {
-    if (ids.has(p.athlete_id) && (p.last_seen_at ?? '') >= (newest.get(p.athlete_id)?.last_seen_at ?? '')) newest.set(p.athlete_id, p);
-  }
   const versions = new Map<string, number>();
-  for (const { app_version } of newest.values()) {
-    const v = versionOf(app_version);
-    if (v) versions.set(v, (versions.get(v) ?? 0) + 1);
-  }
+  for (const [id, build] of builds) if (ids.has(id)) versions.set(build, (versions.get(build) ?? 0) + 1);
 
   return {
     members: members.length,

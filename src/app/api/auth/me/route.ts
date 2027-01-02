@@ -4,6 +4,7 @@ import { withServerTiming } from '@/lib/perf/server-timing';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { membershipFor } from '@/lib/auth/membership';
+import { recordAppOpen } from '@/lib/monitor/app-build';
 import { roleLevels } from '@/lib/access/grants';
 import { trackByRule, trackFromFormOn } from '@/lib/academy/track-rule';
 import { isClosedRow } from '@/lib/auth/closed-row';
@@ -237,6 +238,7 @@ async function handleGET(request: Request) {
         .from('athletes')
         .update({ last_seen_at: seenAt })
         .eq('id', athleteId);
+      await recordAppOpen(supabase, athleteId, request.headers.get('user-agent'));
       if (stampFirstSeen) {
         try {
           // Guarded by `is null` as well as by the read, so two tabs opening at

@@ -53,9 +53,9 @@ export function UsageTables() {
 
       <Table
         title={t('people')}
-        head={[t('name'), t('pack'), t('role'), t('last'), t('web', { days: data.web.days }), t('push')]}
+        head={[t('name'), t('pack'), t('role'), t('app'), t('last'), t('web', { days: data.web.days }), t('push')]}
         rows={data.people.map((p) => ({ key: p.id, cells: [
-          p.name || DASH, p.pack ?? DASH, t(`roles.${p.role}`), when(p.lastSeenAt), when(p.webOpenedAt), t(p.push ? 'on' : 'offWord'),
+          p.name || DASH, p.pack ?? DASH, t(`roles.${p.role}`), p.app ?? DASH, when(p.lastSeenAt), when(p.webOpenedAt), t(p.push ? 'on' : 'offWord'),
         ] }))}
       />
       <p className="mt-2 text-sm text-ink-700">{t('shown', { n: list.shown })}</p>

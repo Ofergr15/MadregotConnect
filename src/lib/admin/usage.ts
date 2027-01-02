@@ -3,6 +3,7 @@ import { surelyNotU21 } from '@/lib/academy/surely-adult';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { heldRoles } from '@/lib/auth/roles';
 import { COACH_ID } from '@/lib/constants';
+import { appBuilds } from '@/lib/monitor/app-build';
 import { isMember } from '@/lib/groups/pack-manage-right';
 import { pushReach } from '@/lib/push';
 import { fetchAllRows, MAX_ROWS } from '@/lib/supabase/paginate';
@@ -12,8 +13,8 @@ type Db = ReturnType<typeof createServerClient>;
 
 /**
  * Who uses the app and the website, for the super user alone (GET /api/admin/usage). Only what is stored today for other reasons:
- * by name only what an admin's people screen already shows (last opening, last opening of the website, notifications on or off), and the
- * versions and the rest as totals.
+ * by name only what an admin's people screen already shows (last opening, last opening of the website, notifications on or off) and, since 2.1.2027 by
+ * the owner's ask, the build of the iPhone app they opened last. The rest is totals.
  * No screens, no minutes, no history, no place and no address: none of those is in our database, and none is asked for here.
  */
 
@@ -28,10 +29,12 @@ export interface CountRow extends Counts { key: string | null; name?: string }
 export interface UsagePerson {
   id: string; name: string; role: string; pack: string | null;
   lastSeenAt: string | null; webOpenedAt: string | null; push: boolean;
+  /** The build of the iPhone app they opened last. `null` = none is known: not in the app, or not opened since builds are kept. */
+  app: string | null;
 }
 export interface Usage {
   at: string; totals: Counts; byRole: CountRow[]; byPack: CountRow[];
-  /** Members by the version of their newest phone and of their last opening of the website. `null` = none is known. */
+  /** Members by the build of the app they opened last and of their last opening of the website. `null` = none is known. */
   byApp: Array<{ key: string | null; members: number }>; byWeb: Array<{ key: string | null; members: number }>;
   people: UsagePerson[];
   /** `more` = past LIST_MAX. `notNamed` = under 21, or not known to be 21 or more: they are in the numbers alone.
@@ -44,7 +47,6 @@ interface Member {
   id: string; name: string | null; role: string | null; extra_roles: string[] | null; group_id: string | null;
   status: string | null; approved: boolean | null; last_seen_at: string | null;
 }
-interface Phone { athlete_id: string; app_version: string | null; last_seen_at: string | null }
 interface Boot { athlete_id: string | null; app_version: string | null; created_at: string }
 
 const ROLES = ['admin', 'coach', 'academy_manager', 'academy_coach'];
@@ -70,12 +72,11 @@ const byVersion = (a: { key: string | null }, b: { key: string | null }) =>
 /** Throws when any part was not read: half of a picture of who uses the app would be read as "they do not". */
 export async function loadUsage(db: Db, now = new Date()): Promise<Usage> {
   const since = new Date(now.getTime() - WEB_DAYS * DAY).toISOString();
-  const [rows, packs, phones, boots, tests] = await Promise.all([
+  const [rows, packs, builds, boots, tests] = await Promise.all([
     fetchAllRows<Member>((from, to) => db.from('athletes')
       .select('id, name, role, extra_roles, group_id, status, approved, last_seen_at').eq('coach_id', COACH_ID).order('id').range(from, to)),
     db.from('groups').select('id, name').eq('coach_id', COACH_ID),
-    fetchAllRows<Phone>((from, to) => db.from('athlete_devices')
-      .select('athlete_id, app_version, last_seen_at').is('revoked_at', null).order('id').range(from, to)),
+    appBuilds(db, now),
     fetchAllRows<Boot>((from, to) => db.from('client_events')
       .select('athlete_id, app_version, created_at').eq('kind', 'boot').gte('created_at', since)
       .order('created_at', { ascending: false }).order('id').range(from, to)),
@@ -91,11 +92,6 @@ export async function loadUsage(db: Db, now = new Date()): Promise<Usage> {
   if (!reach) throw new Error('push devices were not read');
   const named = new Set(adults.flatMap((s) => [...s]));
 
-  const phone = new Map<string, Phone>();
-  for (const p of phones) {
-    const had = phone.get(p.athlete_id);
-    if (!had || (p.last_seen_at ?? '') > (had.last_seen_at ?? '')) phone.set(p.athlete_id, p);
-  }
   const web = new Map<string, Boot>(); // newest first, so the first of each person is the last opening
   for (const b of boots) if (b.athlete_id && !web.has(b.athlete_id)) web.set(b.athlete_id, b);
 
@@ -108,12 +104,13 @@ export async function loadUsage(db: Db, now = new Date()): Promise<Usage> {
   const people = adultsHere.slice(0, LIST_MAX).map((m): UsagePerson => ({
     id: m.id, name: m.name ?? '', role: roleOf(m), pack: m.group_id ? packName.get(m.group_id) ?? null : null,
     lastSeenAt: m.last_seen_at, webOpenedAt: web.get(m.id)?.created_at ?? null, push: (reach.get(m.id)?.devices ?? 0) > 0,
+    app: builds.get(m.id) ?? null,
   }));
   return {
     at: now.toISOString(), totals: countOf(members, now),
     byRole: counts(roleOf).sort((a, b) => b.members - a.members),
     byPack: counts((m) => m.group_id).map((r) => ({ ...r, name: r.key ? packName.get(r.key) ?? '' : '' })).sort((a, b) => b.members - a.members),
-    byApp: versions((m) => phone.get(m.id)?.app_version ?? null), byWeb: versions((m) => web.get(m.id)?.app_version ?? null),
+    byApp: versions((m) => builds.get(m.id) ?? null), byWeb: versions((m) => web.get(m.id)?.app_version ?? null),
     people, list: { shown: people.length, more: adultsHere.length - people.length, notNamed: listable.length - adultsHere.length, admins: members.length - listable.length },
     web: { days: WEB_DAYS, cut: boots.length >= MAX_ROWS },
   };

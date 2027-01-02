@@ -108,9 +108,18 @@ describe('what is in it', () => {
     expect(of('ben')).toMatchObject({ webOpenedAt: db.tables.client_events[0].created_at, push: false, pack: null });
     expect(of('coach').role).toBe('coach');
   });
-  it('exactly these fields: no version, page, place, address, phone number or device name by name', async () => {
+  it('the build of the app: the last opening decides, before what the phone registered with; not known is null', async () => {
+    db.tables.client_events.push(
+      { id: 5, athlete_id: 'ana', kind: 'app_open', app_version: '64', message: null, route: null, created_at: ago(2) },
+      { id: 6, athlete_id: 'ana', kind: 'app_open', app_version: '57', message: null, route: null, created_at: ago(5) },
+      { id: 7, athlete_id: 'coach', kind: 'app_open', app_version: '58', message: null, route: null, created_at: ago(1) });
     const { body } = await get();
-    expect(Object.keys(body.people[0]).sort()).toEqual(['id', 'lastSeenAt', 'name', 'pack', 'push', 'role', 'webOpenedAt']);
+    expect(Object.fromEntries(body.people.map((p: { id: string; app: string | null }) => [p.id, p.app]))).toEqual({ ana: '64', ben: null, coach: '58', new: null });
+    expect(body.byApp).toEqual([{ key: '64', members: 1 }, { key: '58', members: 1 }, { key: null, members: 5 }]);
+  });
+  it('exactly these fields: the build of the app, and no page, place, address, phone number or device name by name', async () => {
+    const { body } = await get();
+    expect(Object.keys(body.people[0]).sort()).toEqual(['app', 'id', 'lastSeenAt', 'name', 'pack', 'push', 'role', 'webOpenedAt']);
     expect(JSON.stringify(body)).not.toMatch(/example\.test|0500000000|Phone of|secret-page|1990/);
     expect(db.log.every((l) => l.op === 'select')).toBe(true);
   });
