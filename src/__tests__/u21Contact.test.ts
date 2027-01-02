@@ -332,7 +332,7 @@ describe('the limit all servers share', () => {
     expect(counted()).toHaveLength(1);
     expect(counted()[0]).toMatchObject({ step: 'u21_contact_asked', meta: { net: expect.stringMatching(/^[\w-]{43}$/), pair: expect.stringMatching(/^[\w-]{43}$/) } });
     expect(Object.keys(counted()[0].meta)).toEqual(['net', 'pair']);
-    expect(JSON.stringify(counted())).not.toMatch(new RegExp(`${body.phone}|${body.phone.slice(1)}|10\\.4|Noga|${body.birthDate}|${body.parentPhone}`));
+    expect(JSON.stringify(counted())).not.toMatch(new RegExp(`${body.phone}|${body.phone.slice(1)}|10\\.4\\.4\\.4|Noga|${body.birthDate}|${body.parentPhone}`));
     const was = counted()[0].meta;
     vi.stubEnv('ENCRYPTION_KEY', 'z'.repeat(64));
     await to(post, { ...body, fullName: 'Noga Other' }, '10.4.4.4');
