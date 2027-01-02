@@ -1518,6 +1518,7 @@
    "columns": {
     "body": "471_member_messages.sql",
     "created_at": "471_member_messages.sql",
+    "delivered_at": "473_member_messages_delivered.sql",
     "held": "471_member_messages.sql",
     "id": "471_member_messages.sql",
     "pair_key": "471_member_messages.sql",
