@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { U21_CONTACT_STATUSES, toContactItem, type U21ContactStatus, type U21ContactStored } from '@/lib/u21/contact';
 import {
-  CONTACT_COLUMNS, CONTACT_ID, CONTACT_NO_STORE, CONTACT_TABLE, contactClosed, contactErr, contactErrorCode, contactTableMissing, u21ContactGate,
+  CONTACT_COLUMNS, CONTACT_ID, CONTACT_NO_STORE, CONTACT_TABLE, contactClosed, contactErr, contactErrorCode, contactRulesOld, contactTableMissing, u21ContactGate,
 } from '@/lib/u21/contact-server';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +16,7 @@ function statusOf(body: unknown): U21ContactStatus | null {
 }
 
 /**
- * PATCH /api/u21/contact/requests/{id} { status: 'contacted' | 'not_relevant' | 'open' }: where the call stands. It changes the status and its time
+ * PATCH /api/u21/contact/requests/{id} { status: 'contacted' | 'joined' | 'not_relevant' | 'open' }: where the call stands, or that they joined us. It changes the status and its time
  * and nothing else: there is no approval, and no status opens an account. An admin or the super user, while the switch is on.
  */
 export async function PATCH(request: Request, ctx: Ctx) {
@@ -35,7 +35,7 @@ export async function PATCH(request: Request, ctx: Ctx) {
       // Opened again while the same details were sent anew: that one is waiting.
       if (error.code === '23505') return contactErr(409, 'already_open');
       console.error('[u21/contact] not marked:', contactErrorCode(error));
-      return contactTableMissing(error) ? contactErr(503, 'unavailable') : contactErr(500, 'not_saved');
+      return contactRulesOld(error) ? contactErr(503, 'unavailable') : contactErr(500, 'not_saved');
     }
     if (!data) return contactErr(404, 'not_found');
     return NextResponse.json({ item: toContactItem(data as unknown as U21ContactStored) }, { headers: CONTACT_NO_STORE });

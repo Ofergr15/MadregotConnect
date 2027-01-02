@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildBoard, columnOf, monthRange, placeOf, weekRange, type BoardMember, type BoardRun } from '@/lib/club/numbers-board';
+import { buildBoard, columnOf, monthRange, placeOf, podiumOf, weekRange, type BoardMember, type BoardRun } from '@/lib/club/numbers-board';
 
 /** GET /api/club/numbers: packs 1 to 3 against the academy's tracks, the days, and the viewer's own nameless place. */
 const state = { rows: {} as Record<string, unknown[]>, closed: false, optedOut: new Set<string>(), hidden: new Set<string>(), once: false, me: 'b' as string | null, fail: false };
@@ -89,6 +89,21 @@ describe('my place', () => {
   });
 });
 
+describe('the podium', () => {
+  const named = (id: string, over: Partial<BoardMember> = {}): BoardMember => ({ id, column: 'pack1', optedOut: false, name: `Runner ${id}`, avatarUrl: null, ...over });
+  const runs = [ran('a', '2027-01-11', 30), ran('b', '2027-01-11', 41), ran('c', '2027-01-12', 30), ran('d', '2027-01-12', 12), ran('out', '2027-01-12', 90), ran('blank', '2027-01-12', 80)];
+  const base = buildBoard(weekRange(TODAY, 1), [named('a'), named('b', { column: 'teams' }), named('c'), named('d'), named('e'), named('out', { optedOut: true }), named('blank', { name: ' ' })], runs);
+  it('three with the most km, equal km share a place', () => {
+    expect(podiumOf(base, 'c').map((p) => [p.id, p.km, p.rank, p.mine])).toEqual([['b', 41, 1, false], ['a', 30, 2, false], ['c', 30, 2, true]]);
+  });
+  it('whoever left the boards is not there, for themself either', () => {
+    expect(podiumOf(base, 'out').some((p) => p.id === 'out')).toBe(false);
+  });
+  it('nobody stands on it before the first run', () => {
+    expect(podiumOf(buildBoard(weekRange(TODAY, 1), [named('a')], []), 'a')).toEqual([]);
+  });
+});
+
 describe('GET /api/club/numbers', () => {
   const israelToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());
   const get = async (q = '') => {
@@ -101,10 +116,10 @@ describe('GET /api/club/numbers', () => {
     Object.assign(state, { closed: false, optedOut: new Set(), hidden: new Set(['youth']), once: false, me: 'b', fail: false });
     state.rows = {
       athletes: [
-        { id: 'a', is_academy: false, academy_track: null, groups: { name: 'Group 1' } },
-        { id: 'b', is_academy: true, academy_track: null, groups: { name: 'Group 1' } },
-        { id: 'c', is_academy: true, academy_track: 'online', groups: null },
-        { id: 'youth', is_academy: true, academy_track: null, groups: null },
+        { id: 'a', name: 'Runner A', avatar_url: 'https://x/a.jpg', is_academy: false, academy_track: null, groups: { name: 'Group 1' } },
+        { id: 'b', name: 'Runner B', is_academy: true, academy_track: null, groups: { name: 'Group 1' } },
+        { id: 'c', name: 'Runner C', is_academy: true, academy_track: 'online', groups: null },
+        { id: 'youth', name: 'Youth', is_academy: true, academy_track: null, groups: null },
       ],
       athlete_activities: [
         row('1', 'a', 10000), row('2', 'b', 8000), row('3', 'b', 8010, { source: 'strava' }), row('4', 'c', 6000), row('5', 'youth', 50000),
@@ -113,12 +128,14 @@ describe('GET /api/club/numbers', () => {
     };
   });
 
-  it('splits by pack and track, leaves out youth and rides, and names nobody', async () => {
+  it('splits by pack and track, leaves out youth and rides, and names only the podium', async () => {
     const { status, body } = await get('?period=month');
     expect(status).toBe(200);
     expect(body.groups.map((g: { columns: Array<{ km: number }> }) => g.columns.map((c) => c.km))).toEqual([[10, 0, 0], [16, 6]]);
     expect(body.mine).toMatchObject({ group: 'academy', column: 'teams', rank: 1, of: 1 });
-    expect(JSON.stringify(body)).not.toMatch(/athlete|"id"|name/);
+    expect(body.podium.map((p: { name: string; km: number }) => [p.name, p.km])).toEqual([['Runner B', 16], ['Runner A', 10], ['Runner C', 6]]);
+    expect(body.podium[1]).toMatchObject({ avatarUrl: 'https://x/a.jpg', column: 'pack1', mine: false });
+    expect(JSON.stringify({ ...body, podium: null })).not.toMatch(/athlete|"id"|name/);
   });
   it('one run from both watches counts once where the club counts so', async () => {
     state.once = true;
@@ -126,7 +143,7 @@ describe('GET /api/club/numbers', () => {
   });
   it('a closed caller gets an empty club', async () => {
     state.closed = true;
-    expect((await get()).body).toMatchObject({ totalKm: 0, mine: null });
+    expect((await get()).body).toMatchObject({ totalKm: 0, mine: null, podium: [] });
   });
   it('says Sunday only when asked for it', async () => {
     expect((await get()).body).not.toHaveProperty('weekStartsOn');

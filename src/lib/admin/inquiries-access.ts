@@ -96,6 +96,7 @@ export function inquiryFor(lead: Built, a: Pick<InquiriesAccess, 'view' | 'youth
     lastEmail: lead.lastEmail,
     decisionNote: full ? lead.decisionNote : null,
     ...(a.youth ? { redFlag: lead.redFlag } : {}),
+    ...(a.youth && lead.joinedAt ? { joinedAt: lead.joinedAt } : {}),
     timeline: lead.timeline.map((t) => ({
       kind: t.kind, at: t.at, key: t.key,
       ...(t.kind === 'email' ? { subject: t.subject ?? null, status: t.status } : {}),

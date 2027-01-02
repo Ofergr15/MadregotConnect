@@ -11,6 +11,7 @@ const narrowed = <Q>(q: Q, only: (q: Filters) => Filters): Q => only(q as unknow
  * Nightly. Takes the birth date and the parent's phone out of a join request:
  *  - `declinedDays` after a "no";
  *  - `unansweredDays` after it was sent, when nobody answered;
+ *  - the same when staff moved them to the U21 track, whose own row holds them from then on;
  *  - of a deleted account, whatever deleted it: a staff delete leaves an approved request with no
  *    athlete_id, and a self-delete leaves the placeholder address (lib/account/leftovers).
  * The request itself stays, as before. Never throws; the next night does what this one could not.
@@ -21,6 +22,7 @@ export async function eraseJoinAnswers(db: SupabaseClient, nowMs = Date.now()): 
   const due: Array<{ what: string; clean: (intake: unknown) => unknown; only: (q: Filters) => Filters }> = [
     { what: 'declined', clean: withoutJoiner, only: (q) => q.eq('status', 'rejected').lt('rejected_at', before(JOIN_RETENTION.declinedDays)) },
     { what: 'unanswered', clean: withoutPersonal, only: (q) => q.eq('status', 'pending').lt('created_at', before(JOIN_RETENTION.unansweredDays)) },
+    { what: 'moved to U21', clean: withoutPersonal, only: (q) => q.eq('status', 'moved').lt('created_at', before(JOIN_RETENTION.unansweredDays)) },
     { what: 'deleted by staff', clean: withoutJoiner, only: (q) => q.eq('status', 'approved').is('athlete_id', null) },
     { what: 'deleted', clean: withoutJoiner, only: (q) => q.like('email', 'deleted+%@invalid') },
   ];

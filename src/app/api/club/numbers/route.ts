@@ -8,13 +8,13 @@ import { internalErrorBody } from '@/lib/api-error';
 import { errorCode } from '@/lib/errors/swallowed';
 import { weekChoiceOf } from '@/lib/week-choice';
 import { israelToday } from '@/lib/utils';
-import { emptyBoard, monthRange, placeOf, weekRange, type PeriodRange } from '@/lib/club/numbers-board';
+import { emptyBoard, monthRange, placeOf, podiumOf, weekRange, type PeriodRange } from '@/lib/club/numbers-board';
 import { loadClubBoard } from '@/lib/club/numbers-board-server';
 
 export const dynamic = 'force-dynamic';
 
 /** One copy for the whole club for two minutes. The range is part of the key, so a new day or week is a new copy. */
-const cachedBoard = unstable_cache((range: PeriodRange) => loadClubBoard(range), ['club-numbers-v1'], { revalidate: 120 });
+const cachedBoard = unstable_cache((range: PeriodRange) => loadClubBoard(range), ['club-numbers-v2'], { revalidate: 120 });
 async function boardFor(range: PeriodRange) {
   try {
     return await cachedBoard(range);
@@ -24,7 +24,7 @@ async function boardFor(range: PeriodRange) {
   }
 }
 
-/** GET /api/club/numbers — the club's km of a week or a month by pack, academy track and day, and the viewer's own place. */
+/** GET /api/club/numbers — the club's km of a week or a month by pack, academy track and day, its podium, and the viewer's own place. */
 export async function GET(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
@@ -44,6 +44,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       period: range.period, today, older: range.older, newer: range.newer,
       ...(base ? base.board : emptyBoard(range)),
+      podium: base ? podiumOf(base, caller?.athleteId) : [],
       mine: base ? placeOf(base, caller?.athleteId) : null,
       ...choice.echo,
     }, { headers: { 'Cache-Control': 'private, no-store' } });

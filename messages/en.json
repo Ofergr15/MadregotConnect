@@ -16266,16 +16266,18 @@
     "close": "Close"
   },
   "u21ContactStaff": {
-    "title": "U21: details left",
-    "what": "Call, and mark it here. No mark opens an account. A request is kept until it is erased.",
+    "title": "UNDER 21: requests",
+    "what": "Call, and mark it here. Whoever is approved here is approved and handled by hand for now: no account, no way into the app, and no message is sent to them. A request is kept until it is erased.",
     "status": {
       "open": "Waiting for a call",
       "contacted": "Contacted",
+      "joined": "Approved",
       "not_relevant": "Not relevant"
     },
     "mark": {
       "open": "Open again",
       "contacted": "Contacted",
+      "joined": "Approve",
       "not_relevant": "Not relevant"
     },
     "phase": {
@@ -16298,7 +16300,12 @@
     "more": "The first 500 requests are shown. There are more.",
     "markFailed": "The mark was not saved. You can try again.",
     "eraseFailed": "The request was not erased. You can try again.",
-    "alreadyOpen": "The same details are already waiting in another request."
+    "alreadyOpen": "The same details are already waiting in another request.",
+    "waitingTitle": "UNDER 21 · {count}",
+    "allOfThem": "All requests",
+    "joinedNoApp": "Approved · handled by hand, no app for now",
+    "noBirthDate": "No birth date",
+    "noPhone": "Not given"
   },
   "signupFlow": {
     "title": "Join Madregot",
@@ -16559,6 +16566,7 @@
     "state_in": "In the app",
     "state_blocked": "Approved, entry is closed for now",
     "state_joined": "Joined",
+    "state_u21Approved": "Approved, handled by hand",
     "state_contacted": "Already contacted",
     "state_file": "In the academy file, not signed up yet",
     "state_rejected": "Request declined",

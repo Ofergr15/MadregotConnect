@@ -14,7 +14,8 @@ const MAX_AGE = 100;
 const NAME_MIN = 2;
 const NAME_MAX = 80;
 
-export const U21_CONTACT_STATUSES = ['open', 'contacted', 'not_relevant'] as const;
+/** `joined`: our trainee, marked by staff. No status opens an account or a way into the app. */
+export const U21_CONTACT_STATUSES = ['open', 'contacted', 'joined', 'not_relevant'] as const;
 export type U21ContactStatus = (typeof U21_CONTACT_STATUSES)[number];
 
 export type U21ContactField = 'fullName' | 'phone' | 'birthDate' | 'parentPhone';
@@ -77,10 +78,11 @@ export function readU21Contact(body: Record<string, unknown>, now = new Date()):
 
 /** One request as the staff list has it. `age` is counted today. */
 export interface U21ContactItem {
-  id: string; fullName: string; phone: string; birthDate: string; age: number | null; parentPhone: string | null;
+  id: string; fullName: string; phone: string | null; birthDate: string | null; age: number | null; parentPhone: string | null;
   status: U21ContactStatus; createdAt: string; statusAt: string | null;
 }
-export interface U21ContactStored extends U21ContactRow { id: string; status: U21ContactStatus; created_at: string; status_at: string | null }
+/** Somebody whom staff moved here from another form may have left no phone or birth date there. */
+export interface U21ContactStored extends Omit<U21ContactRow, 'phone' | 'birth_date'> { phone: string | null; birth_date: string | null; id: string; status: U21ContactStatus; created_at: string; status_at: string | null }
 
 export const toContactItem = (r: U21ContactStored, now = new Date()): U21ContactItem => ({
   id: r.id, fullName: r.full_name, phone: r.phone, birthDate: r.birth_date, age: contactAge(r.birth_date, now), parentPhone: r.parent_phone,
