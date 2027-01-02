@@ -14,7 +14,7 @@ import { activityLocalDateStr, addDaysToDateStr, resolveGroup } from '@/lib/util
 import { buildBoard, columnOf, type BoardBase, type BoardMember, type PeriodRange } from './numbers-board';
 import { runsOnceOn } from './runs-once';
 
-interface AthleteRow extends TrackRow { id: string; groups: { name: string | null } | null }
+interface AthleteRow extends TrackRow { id: string; name: string | null; avatar_url: string | null; groups: { name: string | null } | null }
 interface RunRow {
   id: string; athlete_id: string; activity_type: string | null; distance: number; duration: number; start_time: string; source: string | null;
 }
@@ -30,7 +30,7 @@ export async function loadClubBoard(range: PeriodRange): Promise<BoardBase> {
   ]);
   const { data, error } = await db
     .from('athletes')
-    .select(`id, is_academy, academy_track${byForm ? `, ${TRACK_RULE_COLS}` : ''}, groups!group_id(name)`)
+    .select(`id, name, avatar_url, is_academy, academy_track${byForm ? `, ${TRACK_RULE_COLS}` : ''}, groups!group_id(name)`)
     .eq('coach_id', COACH_ID)
     .eq('status', 'active');
   if (error) throw error;
@@ -60,6 +60,8 @@ export async function loadClubBoard(range: PeriodRange): Promise<BoardBase> {
       packIndex: resolveGroup(a.groups?.name).index,
     }),
     optedOut: optedOut.has(a.id),
+    name: a.name,
+    avatarUrl: a.avatar_url,
   }));
   return buildBoard(range, members, (once ? withoutTwins(counted) : counted)
     .map((r) => ({ athleteId: r.athlete_id, day: activityLocalDateStr(r.start_time), meters: r.distance })));
