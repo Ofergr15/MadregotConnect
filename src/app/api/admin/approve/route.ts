@@ -13,6 +13,7 @@ import { academyLeftAddress } from '@/lib/onboarding/academy-left-address';
 import { isSynthetic } from '@/lib/onboarding/join-reminder';
 import { approvalCopy } from '@/lib/notifications/copy';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
+import { askWhereFirst } from '@/lib/academy/also-academy';
 import { canAdmitToAcademy } from '@/lib/academy/pairing-server';
 import { addressesDiffer, emailChangedResponse, emailInUseResponse, emailMismatchResponse, managerAcceptsResponse, sameAddress } from '@/lib/academy/accept-address';
 import { addressCarriesPowers, privilegedEmailResponse } from '@/lib/auth/invite-token';
@@ -35,7 +36,8 @@ export async function POST(req: NextRequest) {
     const supabase = createServerClient();
     // `confirmedEmail`: which address is right, when an academy card and its account hold two.
     // `shownMark`: the mark the approver's list gave (lib/onboarding/request-mark). Not sent = not checked.
-    const { athleteId, confirmedEmail, shownMark } = await req.json();
+    // `place`: 'club' or 'academy', the answer to `waits_for_academy` (lib/academy/also-academy).
+    const { athleteId, confirmedEmail, shownMark, place } = await req.json();
 
     if (!athleteId) {
       return NextResponse.json({ error: 'athleteId is required' }, { status: 400 });
@@ -108,6 +110,12 @@ export async function POST(req: NextRequest) {
     // Checked first, so a refused approve changes nothing (not even the release).
     if (!athlete.approved && !athlete.is_academy && !athlete.group_id) {
       return NextResponse.json({ error: 'group_required', message: 'Pick a pack before approving.' }, { status: 400 });
+    }
+
+    // The same person also waits for the academy: whoever approves says where they belong, before anybody is let in.
+    if (!athlete.approved && !athlete.is_academy) {
+      const first = await askWhereFirst(supabase, { athleteId: athlete.id }, place, auth.user);
+      if (first) return first;
     }
 
     // A waiting academy account: the card and the account can hold two addresses, and the accept lets in one

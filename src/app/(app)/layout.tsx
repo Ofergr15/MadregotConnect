@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Header } from '@/components/Header';
+import { WherePlace } from '@/components/admin/WherePlace';
 import { ViewAsBanner } from '@/components/ViewAsBanner';
 import { isViewingPerson } from '@/lib/view-as-person';
 import { InstallPrompt } from '@/components/InstallPrompt';
@@ -454,6 +455,7 @@ export default function AppLayout({
         <div className={isRunChat || headerFolded ? 'hidden md:contents' : 'contents'}>
           <Header />
         </div>
+        <WherePlace />
         <ViewAsBanner />
         {popupsAllowed && olderAsks && <InstallPrompt />}
         {/* Step 3 of the first run. Ordered after InstallPrompt for the same

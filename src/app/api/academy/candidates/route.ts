@@ -1,3 +1,4 @@
+import { linkCard } from '@/lib/academy/link-card';
 import { NextResponse } from 'next/server';
 import { hasStar, STAR_HE } from '@/lib/signup';
 import { endChatSession } from '@/lib/stream/end-chat';
@@ -630,62 +631,11 @@ export async function PATCH(request: Request) {
       const refused = removedAccountRefusal(athlete);
       if (refused) return refused;
 
-      // What the card points at now. A form applicant's card points at the account the form
-      // opened; when staff move it to the runner's real account, that one is the duplicate.
-      let { data: card, error: cardError }: { data: { id: string; athlete_id?: string | null; intake?: unknown } | null; error: { code?: string; message?: string } | null } = await supabase
-        .from('academy_candidates')
-        .select('id, athlete_id, intake')
-        .eq('id', id)
-        .maybeSingle();
-      if (cardError && isMissingColumn(cardError)) {
-        ({ data: card, error: cardError } = await supabase.from('academy_candidates').select('id, athlete_id').eq('id', id).maybeSingle());
-      }
-      if (cardError) throw cardError;
-      const previousId = card?.athlete_id ? String(card.athlete_id) : null;
-      let previous: Record<string, unknown> | null = null;
-      if (previousId && previousId !== athleteId) {
-        const { data, error } = await supabase
-          .from('athletes')
-          .select('id, approved, onboarding_status, academy_intake')
-          .eq('id', previousId)
-          .maybeSingle();
-        // Asked before the card moves: the account the form opened would stay behind as a second one.
-        if (error) throw error;
-        previous = data ?? null;
-      }
-
-      const { error } = await supabase
-        .from('academy_candidates')
-        .update({ ...touch, athlete_id: athleteId })
-        .eq('id', id);
-      if (error) {
-        // The partial unique index on `athlete_id`: this athlete already has a candidate row,
-        // and forking somebody's history in two is worse than refusing the link.
-        if (String(error.code) === '23505') {
-          return NextResponse.json({ error: 'That athlete is already linked to a candidate' }, { status: 409 });
-        }
-        return NextResponse.json({ error: 'Failed to link the candidate' }, { status: 500 });
-      }
-
-      // The form's answers follow the person. Never over answers the account already has.
-      const answers = card?.intake ?? previous?.academy_intake ?? null;
-      if (answers && !athlete.academy_intake) {
-        await supabase.from('athletes').update({ academy_intake: answers }).eq('id', athleteId);
-      }
-
-      // The account the form opened, when the card is moved off it: never signed in, never
-      // approved, and now nobody's. Only THAT kind of row is removed here — never a runner.
-      // Falls back to marking it removed when something still references it.
-      let removedDuplicate = false;
-      if (previous && previous.approved !== true && previous.onboarding_status === 'academy_pending') {
-        const { error: deleteError } = await supabase.from('athletes').delete().eq('id', previousId);
-        if (!deleteError) removedDuplicate = true;
-        else {
-          const { error: removeError } = await supabase.from('athletes').update({ status: 'removed' }).eq('id', previousId);
-          removedDuplicate = !removeError;
-          if (!removeError && previousId) await endChatSession(previousId, supabase); // best effort, logged there
-        }
-      }
+      const linked = await linkCard(supabase, id, athlete, touch);
+      // Forking somebody's history in two is worse than refusing the link.
+      if (linked.result === 'taken') return NextResponse.json({ error: 'That athlete is already linked to a candidate' }, { status: 409 });
+      if (linked.result !== 'linked') return NextResponse.json({ error: 'Failed to link the candidate' }, { status: 500 });
+      const { removedDuplicate } = linked;
 
       // Deliberately NOT `is_academy`. The flag opens the Academy tab and changes the watch's
       // pace targets, so a runner would feel a link made during the intro calls. Accept

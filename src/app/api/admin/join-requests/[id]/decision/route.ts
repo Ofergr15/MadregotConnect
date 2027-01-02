@@ -50,6 +50,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (body.groupId != null && typeof body.groupId !== 'string') return NextResponse.json({ error: 'groupId must be a string', code: 'bad_request' }, { status: 400 });
 
   if (body.shownEmail != null && typeof body.shownEmail !== 'string') return NextResponse.json({ error: 'shownEmail must be a string', code: 'bad_request' }, { status: 400 });
+  const place = action === 'approve' && (body.place === 'club' || body.place === 'academy') ? body.place : null;
   const shownEmail = action === 'approve' && body.shownEmail ? body.shownEmail : null;
 
   try {
@@ -74,11 +75,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const forwarded = new Request(new URL('/api/admin/registrations/approve', request.url), {
       method: 'POST',
       headers: request.headers,
-      body: JSON.stringify({ id, action, ...(groupId ? { groupId } : {}), ...(given ? { reasonCode: given } : {}), ...(shownEmail ? { shownEmail } : {}) }),
+      body: JSON.stringify({ id, action, ...(groupId ? { groupId } : {}), ...(given ? { reasonCode: given } : {}), ...(shownEmail ? { shownEmail } : {}), ...(place ? { place } : {}) }),
     });
     const res = await decideRegistration(forwarded);
     const out = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok || out.alreadyHandled) return NextResponse.json({ ...out, suggestion }, { status: res.status });
+    if (!res.ok || out.alreadyHandled || out.placed) return NextResponse.json({ ...out, suggestion }, { status: res.status });
 
     const audit = await db.from('join_request_audit').insert({
       request_id: id,

@@ -148,7 +148,7 @@ export async function requestToAcademy(body: { id?: unknown; coachIds?: unknown;
 }
 
 /** The academy account of an applicant, as the academy's own form opens it. Null = somebody else opened or changed it meanwhile. */
-async function openAccount(db: Db, p: {
+export async function openAccount(db: Db, p: {
   req: { email: string; full_name: string | null; phone: string | null }; account: Account | null; token: string; bandId: string | null;
   undo: Array<() => PromiseLike<{ error: unknown }>>;
 }): Promise<string | null> {

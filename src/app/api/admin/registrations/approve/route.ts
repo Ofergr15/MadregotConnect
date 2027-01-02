@@ -38,6 +38,7 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { sendWaitingAfterApproval } from '@/lib/watch/after-approval';
 import { appApprovalMail } from '@/lib/onboarding/app-mail';
 import { approvedAppLink } from '@/lib/onboarding/app-link';
+import { askWhereFirst } from '@/lib/academy/also-academy';
 import { requestMark } from '@/lib/onboarding/request-mark';
 import { releaseFromMaintenance } from '@/lib/maintenance-release';
 
@@ -62,6 +63,8 @@ export const maxDuration = 300;
  * `shownMark`: the same check for a screen that shows no address, with the mark its list gave (lib/onboarding/request-mark).
  * `release`: also let them through the maintenance window, as /api/admin/approve does (same guard). For the card of somebody
  * who already had a row here; the answer then carries `released` and `maintenance`.
+ *
+ * `place`: 'club' or 'academy', the answer to 409 `waits_for_academy` (lib/academy/also-academy).
  *
  * `groupId` lets the approver set or correct the group in the same action as
  * approving, and it is REQUIRED: approving without a resolvable group is a 400
@@ -100,6 +103,7 @@ export async function POST(request: Request) {
       shownEmail?: unknown;
       shownMark?: unknown;
       release?: unknown;
+      place?: unknown;
     };
     const { id } = body;
     const action = body.action || 'approve';
@@ -193,6 +197,10 @@ export async function POST(request: Request) {
     // The account this would let in, found as below, before the request is claimed.
     const notByThem = await removedBackInRefusal(supabase, auth.user, { id: reqRow.athlete_id, email: reqRow.email });
     if (notByThem) return NextResponse.json(notByThem, { status: 403 });
+
+    // The same person also waits for the academy: whoever approves says where they belong (`place`), before anybody is let in.
+    const first = await askWhereFirst(supabase, { requestId: id, athleteId: reqRow.athlete_id }, body.place, auth.user);
+    if (first) return first;
 
     const token = randomBytes(16).toString('hex');
     const nowIso = new Date().toISOString();

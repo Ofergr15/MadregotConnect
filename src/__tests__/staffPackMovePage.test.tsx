@@ -41,7 +41,7 @@ const summary = (over: Partial<MoveSummary['watch']> = {}, rest: Partial<MoveSum
   watch: { paceVariantChanges: true, onWatchDays: [0, 2], resendDays: [2], leftDays: [], missingDays: [], reason: 'resend', summaryHe: '', ...over },
   cancelsPending: null, notifiesRunner: true, ...rest,
 });
-const seed = () => { h.byKey['/api/athletes'] = { data: roster }; h.byKey['/api/groups'] = { data: groups }; };
+const seed = () => { h.byKey['/api/athletes'] = { data: { athletes: roster, syncKnown: true } }; h.byKey['/api/groups'] = { data: groups }; };
 
 describe('pack-move-view', () => {
   it('request body: reason only when given', () => {

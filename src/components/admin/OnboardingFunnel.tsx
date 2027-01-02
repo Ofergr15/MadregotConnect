@@ -1,5 +1,6 @@
 'use client';
 
+import { answerIsPlace, approvalFetch } from '@/lib/onboarding/approval-fetch';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -252,7 +253,7 @@ function PersonRow({ p, stageName, dur, onChanged }: { p: JourneyPerson; stageNa
     setRefused(null);
     setChanged(false);
     try {
-      const res = await fetch(url, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) });
+      const res = await approvalFetch(url, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) });
       const byRequest = url === '/api/admin/registrations/approve';
       const out = res.ok ? await res.json().catch(() => null) : null;
       // Somebody else turned the request down, or it is gone: they were not approved.
@@ -264,7 +265,7 @@ function PersonRow({ p, stageName, dur, onChanged }: { p: JourneyPerson; stageNa
       } else {
         const why = await res.json().catch(() => null);
         if (res.status === 409 && why?.error === 'request-changed') { setChanged(true); onChanged(); }
-        else if (url === '/api/admin/approve' || res.status === 403) setRefused(approveRefusal(res.status, why));
+        else if (url === '/api/admin/approve' || res.status === 403 || answerIsPlace(why)) setRefused(approveRefusal(res.status, why));
       }
       setResult(res.ok ? 'ok' : 'fail');
     } catch { setResult('fail'); }

@@ -1,5 +1,6 @@
 'use client';
 
+import { answerIsPlace, approvalFetch } from '@/lib/onboarding/approval-fetch';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
@@ -315,7 +316,7 @@ export default function RegistrationsQueue() {
     // The bearer token is not optional: /api/admin/registrations/approve runs
     // behind requireSession, so a plain fetch() here 401s and every approval
     // silently fails.
-    const res = await fetch('/api/admin/registrations/approve', {
+    const res = await approvalFetch('/api/admin/registrations/approve', {
       method: 'POST',
       headers: await apiHeaders(true),
       body: JSON.stringify(body),
@@ -324,6 +325,7 @@ export default function RegistrationsQueue() {
     if (!res.ok) {
       // The list is read again, so the next look is at the request as it is now.
       if (out.error === 'request-changed') void Promise.resolve(mutate()).catch(() => undefined);
+      if (answerIsPlace(out)) { void Promise.resolve(mutate()).catch(() => undefined); throw new Error(out.message); }
       throw new Error(errorText(t, out.error));
     }
     return { emailed: out.emailed !== false, emailReason: out.emailReason ?? null, activated: out.activated === true };

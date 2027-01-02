@@ -25,6 +25,8 @@ let rows: Record<string, Array<Record<string, unknown>>>;
 let mailedTo: string[];
 let pushes: Array<Record<string, unknown>>;
 
+// Nobody here waits for the academy too: that question has its own test (alsoAcademy.test.ts).
+vi.mock('@/lib/academy/also-academy', () => ({ askWhereFirst: async () => null }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from(table: string) {

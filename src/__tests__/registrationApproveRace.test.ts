@@ -37,6 +37,7 @@ function seed(athleteCols = ATHLETE_COLS) {
       signup_requests: ['id', 'email', 'group_id', 'status', 'athlete_id', 'full_name', 'phone', 'notify_email', 'invite_token', 'approved_at', 'approved_by', 'rejected_at', 'rejected_by', ...reasonCols],
       groups: ['id', 'name', 'coach_id'],
       athletes: athleteCols,
+      academy_candidates: ['id', 'name', 'email', 'phone', 'source', 'athlete_id', 'created_at', 'archived_at', 'accepted_at'],
     },
     unique: { athletes: [['email']] },
   });
@@ -155,5 +156,23 @@ describe('registration approve race (Q-178)', () => {
       expect(markNow()).toMatch(/^[\w-]{22}$/);
       expect(markNow()).not.toMatch(/dana|gmail/i);
     });
+  });
+});
+
+describe('somebody who also waits for the academy', () => {
+  const withCard = () => {
+    Object.assign(db.tables, { academy_candidates: [{ id: 'c1', name: 'Dana Levi', email: 'dana@gmail.com', phone: null, source: 'instagram', athlete_id: null, created_at: null, archived_at: null, accepted_at: null }] });
+  };
+  it('is asked about before anybody is let in, and "club" approves', async () => {
+    withCard();
+    const first = await approve();
+    expect(first.status).toBe(409);
+    expect((await first.json()).code).toBe('waits_for_academy');
+    expect(db.tables.athletes).toHaveLength(0);
+    expect(db.tables.signup_requests[0].status).toBe('pending');
+    expect(mails).toHaveLength(0);
+    const again = await POST(new Request('https://example.test/x', { method: 'POST', body: JSON.stringify({ id: 'req-1', action: 'approve', groupId: 'g1', place: 'club' }) }));
+    expect((await again.json()).status).toBe('approved');
+    expect(mails).toHaveLength(1);
   });
 });

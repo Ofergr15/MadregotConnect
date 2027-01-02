@@ -1,5 +1,6 @@
 'use client';
 
+import { approvalFetch } from '@/lib/onboarding/approval-fetch';
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { ChevronDown, ChevronUp, Check, Trash2, Mail, Phone, ExternalLink, Copy, CheckCircle2, Clock } from 'lucide-react';
@@ -291,7 +292,7 @@ export function AcademyRegistrations() {
     setRefused(null);
     try {
       // The approver identity comes from the verified session, server-side.
-      const res = await fetch('/api/admin/approve', {
+      const res = await approvalFetch('/api/admin/approve', {
         method: 'POST', headers: await bearerHeaders(),
         body: JSON.stringify({ athleteId: id }),
       });

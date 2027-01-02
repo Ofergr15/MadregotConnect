@@ -1,5 +1,6 @@
 'use client';
 
+import { answerIsPlace, approvalFetch } from '@/lib/onboarding/approval-fetch';
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
@@ -269,7 +270,7 @@ export default function EntryQueuePage() {
     setLetInResult((prev) => ({ ...prev, [member.id]: null }));
     setLetInRefused((prev) => ({ ...prev, [member.id]: null }));
     try {
-      const res = await fetch('/api/admin/approve', {
+      const res = await approvalFetch('/api/admin/approve', {
         method: 'POST',
         headers: await bearerHeaders(),
         body: JSON.stringify({ athleteId: member.id }),
@@ -380,7 +381,7 @@ export default function EntryQueuePage() {
     setBusyId(req.id);
     setOrphanResult((prev) => ({ ...prev, [req.id]: null }));
     try {
-      const res = await fetch('/api/admin/registrations/approve', {
+      const res = await approvalFetch('/api/admin/registrations/approve', {
         method: 'POST',
         headers: await bearerHeaders(),
         body: JSON.stringify(action === 'approve' ? { id: req.id, action, groupId, ...(req.email ? { shownEmail: req.email } : {}), ...(member ? { release: true } : {}) } : { id: req.id, action, ...reasonField(reason) }),
@@ -388,8 +389,8 @@ export default function EntryQueuePage() {
       // Somebody else may have decided first: the answer is still ok, and names THEIR decision.
       const answer = await res.json().catch(() => ({}));
       const body = res.ok ? answer : {};
-      setOrphanRefused((prev) => ({ ...prev, [req.id]: res.status === 403 ? approveRefusal(res.status, answer) : null }));
-      const decided = res.status === 409 ? 'changed' : !res.ok ? 'failed' : body?.alreadyHandled ?? (action === 'approve' ? 'approved' : 'rejected');
+      setOrphanRefused((prev) => ({ ...prev, [req.id]: res.status === 403 || answerIsPlace(answer) ? approveRefusal(res.status, answer) : null }));
+      const decided = answerIsPlace(answer) ? 'failed' : res.status === 409 ? 'changed' : !res.ok ? 'failed' : body?.alreadyHandled ?? (action === 'approve' ? 'approved' : 'rejected');
       setOrphanMail((prev) => ({ ...prev, [req.id]: requestMail(body) }));
       setOrphanResult((prev) => ({ ...prev, [req.id]: decided === 'approved' || decided === 'rejected' || decided === 'changed' ? decided : 'failed' }));
       // The member's card stays on the list, so it says which doors were opened, like the button it stands in for.

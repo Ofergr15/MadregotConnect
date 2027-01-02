@@ -1,5 +1,6 @@
 'use client';
 
+import { approvalFetch } from '@/lib/onboarding/approval-fetch';
 import { useCoreConfirm } from '@/components/CoreAddConfirm';
 import { useState, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -831,7 +832,7 @@ export default function SettingsPage() {
     try {
       // The approver is taken from the verified session server-side — sending it
       // from here would only be advisory.
-      const response = await fetch('/api/admin/approve', {
+      const response = await approvalFetch('/api/admin/approve', {
         method: 'POST',
         headers: await bearerHeaders(),
         body: JSON.stringify({ athleteId: user.id }),

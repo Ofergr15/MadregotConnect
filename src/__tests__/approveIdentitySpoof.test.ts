@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
   sync: vi.fn(async (_: Record<string, unknown>) => ({ ok: true })),
 }));
 
+// Nobody here waits for the academy too: that question has its own test (alsoAcademy.test.ts).
+vi.mock('@/lib/academy/also-academy', () => ({ askWhereFirst: async () => null }));
 vi.mock('@/lib/auth-session', () => ({
   requireSession: async () => (h.user ? { ok: true, user: h.user } : { ok: false, status: 401 }),
   authError: (a: { status: number }) => new Response('{}', { status: a.status }),

@@ -27,7 +27,8 @@ type Phase = { kind: 'idle' } | { kind: 'checking' } | { kind: 'preview'; summar
 export default function PackMovePage() {
   const t = useTranslations('staffPackMove');
   const th = useTranslations('staffHub');
-  const { data: roster, error, mutate } = useApi<RosterRow[]>('/api/athletes');
+  const { data: rosterBody, error, mutate } = useApi<{ athletes?: RosterRow[] }>('/api/athletes');
+  const roster = rosterBody?.athletes;
   const { data: groupsBody, error: groupsError, mutate: retryGroups } = useApi<{ groups?: GroupRow[] }>('/api/groups');
   const groups = useMemo(() => [...(groupsBody?.groups ?? [])].sort((a, b) => {
     const la = resolveGroup(a.name).index, lb = resolveGroup(b.name).index;
@@ -41,7 +42,7 @@ export default function PackMovePage() {
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => { setAthleteId(new URLSearchParams(window.location.search).get('athlete')); }, []);
-  const list = Array.isArray(roster) ? roster : [];
+  const list = roster ?? [];
   const person = list.find((a) => a.id === athleteId) ?? null;
   // Not read is not "no pack": then nothing is said about somebody who has one.
   const packName = (id: string | null) => (id && !groupsBody ? '' : id ? memberPackName(groups.find((g) => g.id === id)?.name) || th('noPack') : th('noPack'));
