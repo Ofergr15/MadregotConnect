@@ -24,6 +24,8 @@ let sharpFails = false;
 /** What was PUT straight to storage, by path. `size` stands in for a big file. */
 let sent: Record<string, { bytes: Uint8Array; size?: number; at?: string }> = {};
 let uploadFails = false;
+/** The pictures that are in storage, by path. Signing a name with no file answers without a link, as storage does. */
+let covers: string[] = [];
 
 const missingCol = { code: '42703', message: 'column content_items.category does not exist' };
 function builder(table: string) {
@@ -61,7 +63,8 @@ const storage = {
         .map(([p, f]) => ({ name: p.slice(folder.length + 1), created_at: f.at ?? new Date().toISOString(), metadata: { size: f.size ?? f.bytes.length } })), error: null,
     }),
     download: async (path: string) => ({ data: new Blob([sent[path].bytes as BlobPart]), error: null }),
-    createSignedUrls: async (paths: string[]) => ({ data: paths.map((p) => ({ path: p, signedUrl: `https://signed/${p}` })), error: null }),
+    createSignedUrls: async (paths: string[]) => ({ data: paths.map((p) => (p.startsWith('white-papers-covers/') && !covers.includes(p)
+      ? { path: p, signedUrl: null, error: 'Either the object does not exist or you do not have access to it' } : { path: p, signedUrl: `https://signed/${p}`, error: null })), error: null }),
   }),
 };
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => builder(t), storage }) }));
@@ -95,7 +98,7 @@ const ID_ACAD = '22222222-2222-4222-8222-222222222222';
 const ID_OTHER = '33333333-3333-4333-8333-333333333333';
 
 beforeEach(() => {
-  caller = runner; flagOn = true; pdfOn = true; missing = false; athletesFail = false; sharpFails = false; sent = {}; uploadFails = false;
+  caller = runner; flagOn = true; pdfOn = true; missing = false; athletesFail = false; sharpFails = false; sent = {}; uploadFails = false; covers = [];
   inserts.length = 0; deletes.length = 0; uploads.length = 0; removed.length = 0;
   tables = {
     athletes: [
@@ -181,7 +184,7 @@ describe('upload rules (pure)', () => {
     expect(parseLimit('0')).toBeNull();
     expect(parseLimit('abc')).toBeNull();
     const out = paperOut({ id: 'a', title: 't', audience: 'club', file_path: 'p', file_mime: 'application/pdf', file_bytes: 5, created_at: 'c' }, 'https://s', 0);
-    expect(out).toEqual({ id: 'a', title: 't', body: null, audience: 'club', kind: 'pdf', mime: 'application/pdf', bytes: 5, url: 'https://s', urlExpiresAt: new Date(600_000).toISOString(), createdAt: 'c' });
+    expect(out).toEqual({ id: 'a', title: 't', body: null, audience: 'club', kind: 'pdf', mime: 'application/pdf', bytes: 5, url: 'https://s', urlExpiresAt: new Date(600_000).toISOString(), createdAt: 'c', cover: null });
   });
 });
 
@@ -470,7 +473,7 @@ describe('DELETE /api/pro/white-papers/:id', () => {
     caller = admin;
     expect((await one.DELETE(...del(ID_CLUB))).status).toBe(204);
     expect(deletes).toEqual([ID_CLUB]);
-    expect(removed).toEqual(['white-papers/aaaaaaaa-0000-4000-8000-000000000001.pdf']);
+    expect(removed).toEqual(['white-papers/aaaaaaaa-0000-4000-8000-000000000001.pdf', `white-papers-covers/${ID_CLUB}.photo.webp`, `white-papers-covers/${ID_CLUB}.page.webp`]);
   });
   it('a content item that is not a white paper, or a bad id, is 404', async () => {
     const { one } = await routes();
@@ -484,5 +487,68 @@ describe('DELETE /api/pro/white-papers/:id', () => {
     caller = manager; openToStaff();
     expect((await one.DELETE(...del(ID_CLUB))).status).toBe(403);
     expect((await one.DELETE(...del(ID_ACAD))).status).toBe(204);
+  });
+});
+
+describe('the picture in the list', () => {
+  const path = (id: string, kind: string) => `white-papers-covers/${id}.${kind}.webp`;
+  const put = async (id: string, kind?: string, file: { bytes: Uint8Array; type: string } | null = { bytes: PNG, type: 'image/png' }) => {
+    const f = new FormData();
+    if (kind) f.set('kind', kind);
+    if (file) f.set('file', new File([file.bytes as BlobPart], 'x', { type: file.type }));
+    const { PUT } = await import('@/app/api/pro/white-papers/[id]/cover/route');
+    return PUT(new Request(`http://x/api/pro/white-papers/${id}/cover`, { method: 'PUT', body: f }), { params: Promise.resolve({ id }) });
+  };
+  const listed = async () => {
+    const { list } = await routes();
+    const j = await (await list.GET(get())).json();
+    return Object.fromEntries(j.items.map((i: { id: string; cover: unknown }) => [i.id, i.cover]));
+  };
+
+  it('a chosen picture wins over the first page; none is null', async () => {
+    caller = trainee;
+    expect(await listed()).toEqual({ [ID_CLUB]: null, [ID_ACAD]: null });
+    covers = [path(ID_CLUB, 'page')];
+    expect((await listed())[ID_CLUB]).toEqual({ kind: 'page', url: `https://signed/${path(ID_CLUB, 'page')}` });
+    covers.push(path(ID_CLUB, 'photo'));
+    expect((await listed())[ID_CLUB]).toEqual({ kind: 'photo', url: `https://signed/${path(ID_CLUB, 'photo')}` });
+  });
+  it('a picture of an academy paper never reaches a club member', async () => {
+    const { list } = await routes();
+    covers = [path(ID_ACAD, 'photo')];
+    expect(await (await list.GET(get())).text()).not.toContain(ID_ACAD);
+  });
+  it('an admin sets one: re-encoded, under the paper\'s own name', async () => {
+    caller = admin;
+    const res = await put(ID_CLUB);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ cover: { kind: 'photo', url: `https://signed/${path(ID_CLUB, 'photo')}` } });
+    expect((await put(ID_CLUB, 'page')).status).toBe(200);
+    expect(uploads.map((u) => [u.path, u.type])).toEqual([[path(ID_CLUB, 'photo'), 'image/webp'], [path(ID_CLUB, 'page'), 'image/webp']]);
+  });
+  it('the same callers as the delete', async () => {
+    caller = null;
+    expect((await put(ID_CLUB)).status).toBe(401);
+    for (const c of [runner, trainee, staff, manager, { ...admin, viewingAsBy: 'x' }]) { caller = c; expect((await put(ID_CLUB)).status).toBe(403); }
+    openToStaff(); caller = manager;
+    expect([(await put(ID_CLUB)).status, (await put(ID_ACAD)).status]).toEqual([403, 200]);
+    caller = admin; flagOn = false;
+    expect((await put(ID_CLUB)).status).toBe(404);
+    expect(uploads).toHaveLength(1);
+  });
+  it('refused: no file, a PDF, an unreadable or heavy picture, a page of a poster, another kind of item', async () => {
+    caller = admin;
+    expect((await put(ID_CLUB, 'photo', null)).status).toBe(400);
+    expect((await put(ID_CLUB, 'photo', { bytes: PDF, type: 'application/pdf' })).status).toBe(400);
+    expect((await put(ID_CLUB, 'other')).status).toBe(400);
+    expect((await put(ID_ACAD, 'page')).status).toBe(400);
+    expect((await put(ID_CLUB, 'photo', { bytes: new Uint8Array(4_400_001), type: 'image/png' })).status).toBe(413);
+    expect((await put(ID_OTHER)).status).toBe(404);
+    expect((await put('nope')).status).toBe(404);
+    sharpFails = true;
+    expect((await put(ID_CLUB)).status).toBe(400);
+    sharpFails = false; missing = true;
+    expect((await put(ID_CLUB)).status).toBe(503);
+    expect(uploads).toHaveLength(0);
   });
 });

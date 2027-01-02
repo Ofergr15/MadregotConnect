@@ -139,6 +139,21 @@ export function storagePath(kind: FileKind, id: string): string {
   return `white-papers/${id}.${kind === 'pdf' ? 'pdf' : 'webp'}`;
 }
 
+/**
+ * The picture of a paper in the list. `photo` was chosen by whoever published; `page` is the first page of a PDF, drawn on
+ * their phone. There is no column for it: a file with this name is there or it isn't, so no migration is needed. A poster
+ * without one is its own picture.
+ */
+export const COVER_KINDS = ['photo', 'page'] as const;
+export type CoverKind = (typeof COVER_KINDS)[number];
+export const coverPath = (kind: CoverKind, id: string) => `white-papers-covers/${id}.${kind}.webp`;
+/** A cover is a small picture and goes in one request (the host stops at about 4.5 MB). */
+export const MAX_COVER_BYTES = 4_400_000;
+export const COVER_MAX_PX = 1200;
+/** The covers this paper can have, the one that wins first. Only a PDF has pages. */
+export const coverKindsOf = (mime: string | null | undefined): CoverKind[] => (mime === PDF_MIME ? ['photo', 'page'] : ['photo']);
+export interface Cover { kind: CoverKind; url: string }
+
 export interface WhitePaperRow {
   id: string;
   title: string;
@@ -163,9 +178,11 @@ export interface WhitePaper {
   url: string | null;
   urlExpiresAt: string | null;
   createdAt: string;
+  /** Signed like `url`, for as long. Null: the app shows the poster itself, or draws the PDF's first page. */
+  cover: Cover | null;
 }
 
-export function paperOut(r: WhitePaperRow, url: string | null, now = Date.now()): WhitePaper {
+export function paperOut(r: WhitePaperRow, url: string | null, now = Date.now(), cover: Cover | null = null): WhitePaper {
   const mime = r.file_mime === PDF_MIME ? PDF_MIME : POSTER_MIME;
   return {
     id: String(r.id),
@@ -178,6 +195,7 @@ export function paperOut(r: WhitePaperRow, url: string | null, now = Date.now())
     url,
     urlExpiresAt: url ? new Date(now + SIGNED_URL_TTL_SEC * 1000).toISOString() : null,
     createdAt: String(r.created_at ?? ''),
+    cover,
   };
 }
 
