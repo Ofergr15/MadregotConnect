@@ -16,7 +16,7 @@
  */
 import type { PackWeekAggregate } from '@/lib/club/pack-week';
 import { PACK_MIN_MEMBERS } from '@/lib/club/pack-week';
-import { overviewDays, stepPaceText, type PackPaces, type SessionPaces } from '@/lib/coach/packs-overview';
+import { fourthDayPace, fourthField, overviewDays, stepPaceText, type PackPaces, type SessionPaces } from '@/lib/coach/packs-overview';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { planDayKey } from '@/lib/plans/workout-parsing';
 import { listOfIndex, resolveGroup } from '@/lib/utils';
@@ -29,7 +29,9 @@ export interface PlannedDay {
   paceText: string | null;
   /** Each pack's own pace (packs-overview `PackPaces`): paces of the plan, nobody's running. */
   packPaces?: PackPaces;
-  steps: Array<{ name: string; paceText: string | null; packPaces?: PackPaces }>;
+  /** The fourth pack's own pace, only when one is written (packs-overview). */
+  fourthPace?: string;
+  steps: Array<{ name: string; paceText: string | null; packPaces?: PackPaces; fourthPace?: string }>;
 }
 
 /** The pack's plan week in totals (lib/club/pack-week has each definition). */
@@ -81,6 +83,13 @@ function plannedDay(w: ParsedWorkout, weekStart: string, own: SessionPaces): Pla
   return { dayOfWeek: w.dayOfWeek, date: planDayKey(weekStart, w.dayOfWeek), name: w.name ?? '', paceText: paces.length ? paces.join(' · ') : null, packPaces: own.day, steps };
 }
 
+/** The fourth pack's own day: it runs pack 3's list, and says its own pace where one is written. As in the coaches' answer, in `paceText` alone. */
+function fourthDay(w: ParsedWorkout, weekStart: string, p: SessionPaces): PlannedDay {
+  const day = plannedDay(w, weekStart, {});
+  const own = fourthDayPace(p);
+  return own === undefined ? day : { ...day, paceText: own, steps: day.steps.map((s, k) => ({ ...s, paceText: p.steps ? p.fourth?.steps[k] ?? p.steps[k]?.[2] ?? null : s.paceText })) };
+}
+
 function numbersOf(w: PackWeekAggregate, today: string): PackNumbers {
   const begun = <T>(week: string, v: T): T | null => (week <= today ? v : null);
   return {
@@ -118,7 +127,7 @@ export function buildPacksNumbers(input: {
         hidden: !shown,
         memberCount: shown ? week.members : null,
         numbers: shown ? numbersOf(week, input.today) : null,
-        days: byPack[list].map((w, i) => ({ w, own: index < 4 ? paces[list][i] : {} })).filter(({ w }) => Number.isInteger(w.dayOfWeek)).map(({ w, own }) => plannedDay(w, input.weekStart, own))
+        days: byPack[list].map((w, i) => ({ w, own: paces[list][i] })).filter(({ w }) => Number.isInteger(w.dayOfWeek)).map(({ w, own }) => (index < 4 ? plannedDay : fourthDay)(w, input.weekStart, own))
           .sort((a, b) => a.dayOfWeek - b.dayOfWeek),
       };
     });
@@ -127,8 +136,8 @@ export function buildPacksNumbers(input: {
     weekStart: input.weekStart,
     hasPlan: !!input.plan,
     days: club.map((d) => ({
-      dayOfWeek: d.dayOfWeek, date: d.date, name: d.name, paceText: d.paceText, packPaces: d.packPaces,
-      steps: d.steps.map((s) => ({ name: s.name, paceText: s.paceText, packPaces: s.packPaces })),
+      dayOfWeek: d.dayOfWeek, date: d.date, name: d.name, paceText: d.paceText, packPaces: d.packPaces, ...fourthField(d.fourthPace),
+      steps: d.steps.map((s) => ({ name: s.name, paceText: s.paceText, packPaces: s.packPaces, ...fourthField(s.fourthPace) })),
     })),
     packs,
   };

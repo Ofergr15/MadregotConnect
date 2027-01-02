@@ -58,6 +58,9 @@ Saturday 20:00 Israel). Always check `hasPlan` before drawing days.
   when only pack 1 has a pace (`["3:50",null,null]`). null = that pack has no pace there, never "as pack 1". On a day: the
   pack's different paces, joined with ` · `. It can have paces while `paceText` is null (pack 1 has none, pack 2 has).
   Missing (an older server, or a pack whose steps or sessions that day are built differently, so its own can't be told): show `paceText`.
+- `fourthPace` is beside `packPaces`, on a day and on a step, only when the coach wrote a pace for the one fourth pack (`(((4:00)))` in the
+  note). On a day: its different paces, as above. Missing = nobody wrote one, and the fourth pack runs pack 3's. `packPaces` stays three, because
+  the installed apps read exactly three. The fourth pack's own `days` say its pace in `paceText` alone.
 - `packs[].days` is that pack's own copy (its pace only). `index` 1–3 comes from
   `resolveGroup()`; `0` = a group whose name maps to no pack (sorted last). Use `hex` for colour.
 - `messageApproval` (switch `send_approval_gate`): `'needed'` = the message about a workout sent to more than one runner goes
