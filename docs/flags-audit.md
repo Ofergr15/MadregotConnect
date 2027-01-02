@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**786 enablement keys**: 250 server-gated, 17 read only by web UI, 0 read only on the native branch, **519 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**787 enablement keys**: 250 server-gated, 17 read only by web UI, 0 read only on the native branch, **520 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -820,6 +820,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `plan_ready_one_message` | הודעה על תוכנית: פעם אחת בתיבה גם כשהטלפון בשעות שקט (לכל המועדון) | off |  admin-only | `lib/plan-builder/server.ts` | — | — | — | server-gated |
 | `wellness_west_nights` | שינה: קריאה שנייה באותו יום למי שנמצא ממערב לישראל (לכל המועדון) | off |  admin-only | `app/api/cron/wellness-west/route.ts` | — | — | — | server-gated |
 | `birth_date_first_jan_check` | תאריך לידה באתר: שאלה אחת כשנבחר 1 בינואר | off | yes admin-only | — | `components/PersonalInfo.tsx`, `components/setup/SetupGate.tsx` | `components/FirstJanAsk.tsx` | — | web-read |
+| `native_join_sent_before` | הרשמה באפליקציה: לפני בקשה נוספת מאותו אייפון, עמוד שאומר מתי נשלחה הקודמת | off | yes admin-only | — | — | — | — | catalog-only |
 | `native_join_mail_check` | הרשמה באפליקציה: שאלה על טעות הקלדה בכתובת המייל | off | yes admin-only | — | — | — | — | catalog-only |
 | `native_join_flow` | הרשמה חדשה: קוד לפני הטופס, תאריך לידה, מסך המתנה אחד (אפליקציה; רק יחד עם מייל הדחייה) | off | yes | `lib/join-flow/http.ts` | — | `lib/auth/one-account.ts`, `lib/join-flow/account.ts` | — | server-gated |
 | `pause_staff_only` | השהיה: רק הצוות מסיים אותה, לא כניסה לאפליקציה | off |  | `lib/auth/pause.ts` | — | — | — | server-gated |

@@ -560,6 +560,7 @@ const NATIVE_KEYS = [
   "native_trainee_plan_import",
   "native_join_flow",
   "native_join_mail_check",
+  "native_join_sent_before",
   "native_trainee_take_back",
   "native_draft_returned",
   "native_plan_same_reading",
