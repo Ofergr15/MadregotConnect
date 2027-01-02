@@ -66,7 +66,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/academy/missed-week` | POST |  | dyn 120s | error is the word every installed app already has a sentence for; to any other one it says "try again". |
 | `/api/academy/monitor-only` | GET,PUT |  | dyn | The mark "their plan is written outside the system: monitoring only, nothing to the watch" on one trainee (lib/watch/monitor-only.ts). |
 | `/api/academy/month` | GET | requireCallerForAthlete | dyn | GET /api/academy/month?athleteId=…&month=YYYY-MM — the month board (trainee-experience-v2 screen 3): every day of the month with the colo… |
-| `/api/academy/my-races` | DELETE,GET,PATCH,POST | mayActFor, resolveVerifiedCaller | dyn | /api/academy/my-races — an athlete's own races (migration 217). |
+| `/api/academy/my-races` | DELETE,GET,PATCH,POST | mayActFor, resolveVerifiedCaller | dyn | /api/academy/my-races — an athlete's own races (migration 217), each with an emoji of theirs (472). |
 | `/api/academy/online/goals/[id]` | DELETE,PATCH |  | dyn |  |
 | `/api/academy/online/goals` | GET,POST |  | dyn |  |
 | `/api/academy/online/me` | GET |  | dyn |  |

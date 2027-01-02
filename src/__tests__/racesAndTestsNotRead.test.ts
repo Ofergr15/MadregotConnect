@@ -64,6 +64,14 @@ describe('my races', () => {
     expect(res).toMatchObject({ status: 200, body: { race: { name: 'Eilat' }, plansUnread: true } });
   });
 
+  it('before migration 472 a race is added and changed, its emoji alone is not kept', async () => {
+    const post = await read(races.POST(new Request('http://x/api/academy/my-races', { method: 'POST', body: JSON.stringify({ name: 'Eilat', date: '2027-01-15', distanceM: 10000, emoji: '🌊' }) })));
+    expect(post.status).toBe(201);
+    expect(post.body.race).toEqual(expect.objectContaining({ name: 'Eilat', emoji: null }));
+    const patch = await read(races.PATCH(new Request('http://x/api/academy/my-races?id=r1', { method: 'PATCH', body: JSON.stringify({ name: 'Eilat', emoji: '🌊' }) })));
+    expect(patch.status).toBe(200);
+    expect(patch.body.race).toEqual(expect.objectContaining({ name: 'Eilat', emoji: null }));
+  });
   it('a race to delete that was not read: an error, not "not found", and it stays', async () => {
     fails = 'athlete_races';
     const { status } = await read(races.DELETE(new Request('http://x/api/academy/my-races?id=r1', { method: 'DELETE' })));
