@@ -473,7 +473,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     // silently, so accept is where its coaches get the "טופס התאמה" heads-up, once (a card
     // accepted before is not told again).
     // A pairing that was not saved is told to the manager (`paired: false`), not to a coach who could not open the trainee.
-    ...coaches.filter((c) => c.id !== caller.athleteId && (paired || before.includes(c.id)) && (!before.includes(c.id) || moveInFirstAccept || needsJoin)).map((c) => notifyAthlete({
+    ...coaches.filter((c) => c.id !== caller.athleteId && (paired || before.includes(c.id)) && (!before.includes(c.id) || moveInFirstAccept || (needsJoin && !!ahead))).map((c) => notifyAthlete({
       athleteId: c.id,
       kind: 'academy_trainee_assigned',
       actorAthleteId: caller.athleteId,
