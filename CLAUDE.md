@@ -159,7 +159,7 @@ viewer's timezone double-shifts it. **Always** use the helpers in `src/lib/utils
 
 `resolveGroup()` in `src/lib/utils.ts` maps a raw group name to index, display name,
 level, and color. Two color schemes previously drifted apart by re-deriving this
-inline — don't. Group 1 = green/fast, 2 = yellow/medium, 3 = orange/slow.
+inline — don't. Group 1 = green/fast, 2 = yellow/medium, 3 = orange/slow, 4 = teal/slowest.
 
 Coach pace notation: `3:30 (3:40) ((3:50))` — plain = Group 1, single brackets =
 Group 2, double = Group 3.
@@ -167,7 +167,10 @@ Group 2, double = Group 3.
 **The fourth pack (2027-01-02, one only).** A plan still has three lists. With four packs whose goals are all readable and different, the
 slowest runs pack 3's list (`clubPaceGroupOf`), and its own pace is the triple bracket the reader leaves in the step's text,
 `3:40 (3:50) ((4:00)) (((4:10)))`, which every watch prints. In the app its target, and its score, are pack 3's. A fifth pack, or a fourth with no
-goal, makes the packs unclear again. Screens that draw packs 1 to 3 do not draw it.
+goal, makes the packs unclear again. It is pack 4 by name and colour (teal) everywhere
+(`resolveGroup()` index 3), in a list, a board or a count only when somebody is in it. Where a pack's number chooses a list of the plan or a pace, go
+through `listOfIndex()`, never `index + 1`: a fourth list does not exist. What is sent to pack 3 alone reaches pack 4 too. The academy manager may
+move people to it like to the other packs. The plan's own editor and tables keep three columns. Pinned by `src/__tests__/fourthPackEverywhere.test.ts`.
 
 ### "Did they do the workout" — four engines, not one
 

@@ -29,7 +29,7 @@ describe('with nobody in it, nothing of it is shown', () => {
     expect(packsShown(true)).toEqual([...CLUB_PACKS]);
   });
   it('the board of the month', () => {
-    const keys = (members: BoardMember[]) => buildBoard(range, members, []).groups.find((g) => g.key === 'club')!.columns.map((c) => c.key);
+    const keys = (members: BoardMember[]) => buildBoard(range, members, []).board.groups.find((g) => g.key === 'club')!.columns.map((c) => c.key);
     expect(keys([member('a', 2)])).toEqual(['pack1', 'pack2', 'pack3']);
     expect(keys([member('a', 2), member('b', 3)])).toEqual(['pack1', 'pack2', 'pack3', 'pack4']);
   });
