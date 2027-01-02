@@ -115,6 +115,11 @@ export function clubPaceGroupsClear(groups: PaceGroupSource[]): boolean {
   return goals.every((g) => g !== NO_GOAL) && new Set(goals).size === packs.length;
 }
 
+/** The fourth pack (above), or null. For a reader of "packs 1-3": it runs pack 3's list and is not pack 3. */
+export function fourthPackId(groups: PaceGroupSource[]): string | null {
+  return clubPaceGroupsClear(groups) ? sortByPaceGroup(groups.filter((g) => !g.testOnly))[3]?.id ?? null : null;
+}
+
 /** A marathon goal outside these minutes is a typing mistake or another unit, not a pack's goal. */
 const GOAL_MIN = 120, GOAL_MAX = 480;
 

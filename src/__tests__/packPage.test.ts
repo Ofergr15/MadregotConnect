@@ -156,7 +156,11 @@ describe('GET /api/pack-page', () => {
       expect(titles(await week('group2'))).toEqual(['pack 2 easy', null, 'pack 2 tempo', null]);
       expect(titles(await week('group3'))).toEqual([null, null, 'pack 3 strides', null]);
     });
+    it('the fourth pack: pack 3\'s week', async () => {
+      expect(titles(await week('sub3'))).toEqual(titles(await week('group3')));
+    });
     it("a pack the plan has no week for: no week, never another pack's or seven rest days, and the rest is whole", async () => {
+      tables.groups.find((g) => g.name === 'SUB 3')!.pace_profile = {};
       const j = await week('sub3');
       expect(j).toMatchObject({ week: null, weekState: 'unknown' });
       expect(j).toMatchObject({ pack: { name: 'SUB 3' }, coach: { name: 'דן' } });

@@ -25,7 +25,7 @@ import { errorCode } from '@/lib/errors/swallowed';
  * its plan + workout key, or an `athlete_activities` row carrying its Garmin workout id),
  * whose athlete is not in pace group 1–3 right now.
  *
- * - **Refuses when the groups are unclear.** Not three groups (or those and the fourth pack), or a goal that
+ * - **Refuses when the groups are unclear.** Not three groups, or those and the fourth pack, or a goal that
  *   doesn't read as a time (`clubPaceGroupsClear`): the fastest-first order is a guess,
  *   so nothing is listed or deleted — `status: 'not-applied'`, `reason: 'pace groups unclear'`.
  * - **Only the admin route deletes.** `source: 'push'` is dry-run only (enforced here):
