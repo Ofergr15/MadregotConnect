@@ -6,7 +6,7 @@ import {
   isAcademyManager, pairLookupError, requireAcademyManager, requireTraineeAccess,
 } from '@/lib/academy/pairing-server';
 import { followPack } from '@/lib/academy/pack-coach';
-import { keptOutOf, ONLINE_NOT_INJURED } from '@/lib/academy/injured-band';
+import { keptOutOf, ONLINE_NO_PACK } from '@/lib/academy/injured-band';
 import { internalErrorBody } from '@/lib/api-error';
 import { errorCode } from '@/lib/errors/swallowed';
 
@@ -123,7 +123,7 @@ export async function PUT(request: Request) {
     const update: Record<string, unknown> = {};
     if (hasBand && bandId !== pair.academyBandId) {
       if ((await keptOutOf(supabase, bandId, [athleteId])).size) {
-        return NextResponse.json({ error: 'A trainee of ONLINE moves to TEAMS before the pack of the injured', code: ONLINE_NOT_INJURED }, { status: 409 });
+        return NextResponse.json({ error: 'A trainee of ONLINE is in no pack: they move to TEAMS first', code: ONLINE_NO_PACK }, { status: 409 });
       }
       update.academy_band_id = bandId;
     }
@@ -153,7 +153,7 @@ export async function PUT(request: Request) {
     }
 
     // The pack's coach comes with it (lib/academy/pack-coach).
-    if ('academy_band_id' in update) await followPack(supabase, caller, bandId, [{ id: athleteId, from: pair.academyBandId ?? null }]);
+    if ('academy_band_id' in update) await followPack(supabase, caller, bandId, [{ id: athleteId }]);
 
     return NextResponse.json({
       athleteId,

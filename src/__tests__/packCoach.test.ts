@@ -106,22 +106,38 @@ describe('who coaches a pack', () => {
 });
 
 describe('a move brings the coach of the pack', () => {
-  it('whose coach came with the old pack, or who has none; a coach chosen for one person stays', async () => {
+  it('one coach takes the whole pack, whoever coached them before', async () => {
     const r = await move(SUB, [{ athleteId: A, from: B4 }, { athleteId: B, from: B4 }, { athleteId: C, from: null }]);
     expect(r.body.people.every((x: Row) => x.ok)).toBe(true);
     expect(r.body.people.find((x: Row) => x.athleteId === A).coach).toEqual({ id: SAHAR, name: 'סהר' });
-    expect([A, C].map(coachesOf)).toEqual([[SAHAR], [SAHAR]]);
+    expect([A, B, C].map(coachesOf)).toEqual([[SAHAR], [SAHAR], [SAHAR]]);
     await move(B4, [{ athleteId: A, from: SUB }]);   // the way back
     expect(coachesOf(A)).toEqual([YAIR]);
-    person(B).academy_coach_id = YAIR; db.tables.academy_trainee_coaches.splice(0);
-    await move(B4, [{ athleteId: B, from: SUB }]); await move(B5, [{ athleteId: B, from: B4 }]);
-    expect(coachesOf(B)).toEqual([YAIR]);   // pack 5 has no coach
+    await move(B5, [{ athleteId: B, from: SUB }]);
+    expect(coachesOf(B)).toEqual([SAHAR]);   // pack 5 has no coach: nobody's changes
   });
 
-  it('a coach who moves their own trainee keeps them', async () => {
+  it('a coach puts nobody in the pack of another coach, and their own in a pack with no coach', async () => {
     as(YAIR, 'academy_coach');
-    expect((await move(SUB, [{ athleteId: A, from: B4 }])).body.people[0]).toEqual({ athleteId: A, ok: true });
+    expect((await move(SUB, [{ athleteId: A, from: B4 }])).body.people[0]).toEqual({ athleteId: A, ok: false, code: 'pack_not_yours' });
+    expect(person(A).academy_band_id).toBe(B4);
+    expect((await move(B5, [{ athleteId: A, from: B4 }])).body.people[0]).toEqual({ athleteId: A, ok: true });
     expect(coachesOf(A)).toEqual([YAIR]);
+  });
+
+  it('a pack is opened with its coach, and whoever comes in gets them; only a coach of the academy', async () => {
+    const open = async (body: object) => said(await (await import('@/app/api/academy/packs/route')).POST(req(body)));
+    const made = await open({ name: 'A9', coachId: YAIR, people: [{ athleteId: C, from: null }] });
+    expect(made.body.people).toEqual([{ athleteId: C, ok: true, coach: { id: YAIR, name: 'יאיר' } }]);
+    expect(band(made.body.pack.id).pace_profile.coachId).toBe(YAIR);
+    expect((await open({ name: 'A8', coachId: GONE })).body.code).toBe('coach_invalid');
+    expect(db.tables.academy_bands.some((b) => b.name === 'A8')).toBe(false);
+  });
+
+  it('no limit: twenty five people, one coach', async () => {
+    const many = Array.from({ length: 25 }, (_, i) => id(200 + i));
+    for (const m of many) db.tables.athletes.push({ ...person(C), id: m });
+    expect((await move(SUB, many.map((athleteId) => ({ athleteId, from: null })))).body.people.every((x: Row) => x.ok && x.coach.id === SAHAR)).toBe(true);
   });
 });
 
@@ -133,10 +149,12 @@ describe('accepting into a pack', () => {
     expect(coachesOf(NEW)).toEqual([SAHAR]);
   });
 
-  it('another coach for this person alone: the pack keeps its own, also when it is asked to change', async () => {
+  it('another coach named for one person: the coach of the pack all the same; ONLINE is in no pack', async () => {
     await accept({ bandId: SUB, coachIds: [YAIR], keepCoach: true });
-    expect(coachesOf(NEW)).toEqual([YAIR]);
+    expect(coachesOf(NEW)).toEqual([SAHAR]);
     expect(band(SUB).pace_profile.coachId).toBe(SAHAR);
+    db.tables.academy_candidates[0].accepted_at = null; Object.assign(person(NEW), { academy_track: 'online', academy_band_id: null });
+    expect((await accept({ bandId: SUB, coachIds: [YAIR] })).body.code).toBe('online_no_pack');   // an older app, which says no track
   });
 
   it('a pack with no coach takes the one chosen here, only when asked', async () => {
@@ -149,7 +167,7 @@ describe('accepting into a pack', () => {
 
   it('a pack that is not there, or the injured one for ONLINE: nobody is let in', async () => {
     person(NEW).academy_track = 'online';
-    for (const [bandId, code] of [[SHUT, 'pack_invalid'], [id(999), 'pack_invalid'], [HURT, 'online_not_injured']]) expect((await accept({ bandId, coachIds: [SAHAR] })).body.code).toBe(code);
+    for (const [bandId, code] of [[SHUT, 'pack_invalid'], [id(999), 'pack_invalid'], [HURT, 'online_no_pack']]) expect((await accept({ bandId, coachIds: [SAHAR] })).body.code).toBe(code);
     expect(person(NEW).approved).toBe(false);
     expect(h.mails).toEqual([]);
   });
@@ -177,9 +195,10 @@ describe('accepting into a pack', () => {
   });
 
   it('ONLINE: a coach is chosen, never taken from a pack, and the pack learns nothing from it', async () => {
-    expect((await accept({ track: 'online', bandId: SUB })).status).toBe(400);   // no coach said
+    expect((await accept({ track: 'online', bandId: SUB, coachIds: [YAIR] })).body.code).toBe('online_no_pack');
+    expect((await accept({ track: 'online', bandId: null })).status).toBe(400);   // no coach said
     expect(person(NEW).approved).toBe(false);
-    expect((await accept({ track: 'online', bandId: HURT, coachIds: [YAIR] })).body.code).toBe('online_not_injured');
+    expect((await accept({ track: 'online', bandId: HURT, coachIds: [YAIR] })).body.code).toBe('online_no_pack');
     expect((await accept({ track: 'online', bandId: null, coachIds: [YAIR], keepCoach: true })).body).toMatchObject({ ok: true, coachId: YAIR, packName: null });
     expect(person(NEW)).toMatchObject({ academy_track: 'online', academy_band_id: null });
     expect(coachesOf(NEW)).toEqual([YAIR]);
@@ -194,10 +213,12 @@ describe('accepting into a pack', () => {
     expect((await accept({ track: 'teams', bandId: HURT, coachIds: [SAHAR] })).status).toBe(200);
   });
 
-  it('a trainee of ONLINE who is put in a pack keeps having no coach of the pack', async () => {
+  it('accepting to ONLINE takes them out of a pack they were in, and no pack takes a trainee of ONLINE', async () => {
+    person(NEW).academy_band_id = B5;
+    expect((await accept({ track: 'online', coachIds: [YAIR] })).status).toBe(200);
+    expect(person(NEW).academy_band_id).toBeNull();
     person(C).academy_track = 'online';
-    expect((await move(SUB, [{ athleteId: C, from: null }])).status).toBe(200);
-    expect(person(C).academy_band_id).toBe(SUB);
-    expect(coachesOf(C)).toEqual([]);
+    expect((await move(SUB, [{ athleteId: C, from: null }])).body.people).toEqual([{ athleteId: C, ok: false, code: 'online_no_pack' }]);
+    expect(person(C).academy_band_id ?? null).toBeNull();
   });
 });

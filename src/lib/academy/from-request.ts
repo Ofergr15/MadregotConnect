@@ -17,7 +17,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { acceptAction } from './admit-server';
 import { canTakeTrainees, type CoachCandidateRow } from './coaches';
 import { isInjuredBand } from './injured-band';
-import { packCoachId } from './pack-coach';
+import { packCoachId, setPackCoach } from './pack-coach';
 import { GROUP_OF, withPlace } from './place';
 import { u21Among } from './u21';
 
@@ -62,7 +62,7 @@ export async function academyPlaces(): Promise<{ coaches: Array<{ id: string; na
   };
 }
 
-export async function requestToAcademy(body: { id?: unknown; coachIds?: unknown; bandId?: unknown; track?: unknown; shownEmail?: unknown }, caller: VerifiedCaller): Promise<Response> {
+export async function requestToAcademy(body: { id?: unknown; coachIds?: unknown; bandId?: unknown; keepCoach?: unknown; track?: unknown; shownEmail?: unknown }, caller: VerifiedCaller): Promise<Response> {
   const id = typeof body?.id === 'string' ? body.id : '';
   let coachIds = Array.isArray(body?.coachIds) ? [...new Set(body.coachIds.filter((c): c is string => typeof c === 'string' && !!c))] : [];
   const bandId = typeof body?.bandId === 'string' && body.bandId ? body.bandId : null;
@@ -73,9 +73,9 @@ export async function requestToAcademy(body: { id?: unknown; coachIds?: unknown;
   // The track is asked first: ONLINE has a coach of their own, TEAMS the pack's.
   const track = body?.track === 'teams' || body?.track === 'online' ? body.track : undefined;
   if (body?.track != null && !track) return no(400, 'bad_request', 'המסלול הוא TEAMS או ONLINE.');
-  if (track === 'online' && pack?.injured) return no(409, 'online_not_injured', 'מי שבמסלול ONLINE לא נכנס לדבוקת הפצועים.');
-  // Nobody chosen: the pack's own coach.
-  if (!coachIds.length && track !== 'online' && pack?.coachId) coachIds = [pack.coachId];
+  if (track === 'online' && bandId) return no(409, 'online_no_pack', 'מי שבמסלול ONLINE לא נכנס לדבוקה.');
+  // The pack's own coach, whoever was named: one coach takes the whole pack.
+  if (pack?.coachId) coachIds = [pack.coachId];
   if (!coachIds.length) return no(400, 'coach_required', 'צריך לבחור מאמן לפני ההכנסה לאקדמיה.');
   if (coachIds.some((c) => !places.coaches.some((p) => p.id === c))) return no(400, 'coach_invalid', 'המאמן שנבחר לא נמצא באקדמיה.');
   if (bandId && !pack) return no(400, 'pack_invalid', 'הדבוקה שנבחרה לא נמצאה.');
@@ -149,6 +149,10 @@ export async function requestToAcademy(body: { id?: unknown; coachIds?: unknown;
     const cardId = await openCard(db, { req, athleteId, pack: pack ?? null, by: caller.athleteId ?? null, now, undo });
     const accepted = await acceptAction(cardId, caller, { coachIds, ...(track ? { track } : {}), confirmedEmail: isSyntheticAuthEmail(req.email) ? undefined : req.email });
     if (!accepted.ok) { await putBack(); return accepted; }
+    // The first coach of a pack that has none, when they said so: theirs from now on.
+    if (body?.keepCoach === true && pack && !pack.coachId && coachIds.length === 1) {
+      await setPackCoach(db, caller, pack.id, { coachId: coachIds[0], from: null }).catch((err: unknown) => console.error('to-academy: the pack has no coach still:', errorCode(err)));
+    }
     const said = await accepted.json() as { coachName?: string; paired?: boolean; email?: { ok?: boolean } | null };
     return NextResponse.json({
       ok: true, status: 'approved', athleteId, coachName: said.coachName ?? null, paired: said.paired !== false,

@@ -5,8 +5,8 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { isOpenedPack, levelName, isClubNumber } from './bands';
-import { INJURED_KIND, isInjuredBand, keptOutOf, ONLINE_NOT_INJURED } from './injured-band';
-import { followPack, type PackCoach } from './pack-coach';
+import { INJURED_KIND, isInjuredBand, keptOutOf, ONLINE_NO_PACK } from './injured-band';
+import { followPack, packOfAnother, type PackCoach } from './pack-coach';
 import { isAcademyManager } from './pairing-server';
 import { isRosterTrainee } from './roster-trainee';
 import { coachIdsByTrainee, coachesTrainee, type LegacyCoachRow } from './trainee-coaches';
@@ -141,7 +141,7 @@ export async function closePack(db: Db, row: PackRow): Promise<{ closed: true } 
 }
 
 export interface PackAsk { athleteId: string; from: string | null }
-type PackRefusal = 'not_yours' | 'not_in_academy' | 'changed' | 'not_saved' | typeof ONLINE_NOT_INJURED;
+type PackRefusal = 'not_yours' | 'pack_not_yours' | 'not_in_academy' | 'changed' | 'not_saved' | typeof ONLINE_NO_PACK;
 export type PackAdded = { athleteId: string; ok: true; /** Theirs now, with the pack (pack-coach). */ coach?: PackCoach } | { athleteId: string; ok: false; code: PackRefusal };
 
 /**
@@ -157,6 +157,7 @@ export async function addToPack(db: Db, caller: VerifiedCaller, packId: string, 
   const manager = isAcademyManager(caller);
   const coaches = manager ? null : await coachIdsByTrainee(db, undefined, [...people.values()] as unknown as LegacyCoachRow[], { orThrow: true });
   const kept = await keptOutOf(db, packId, [...people.keys()]);
+  const another = await packOfAnother(db, caller, packId);
   const one = async ({ athleteId, from }: PackAsk): Promise<PackAdded> => {
     const no = (code: PackRefusal): PackAdded => ({ athleteId, ok: false, code });
     const p = people.get(athleteId);
@@ -164,7 +165,8 @@ export async function addToPack(db: Db, caller: VerifiedCaller, packId: string, 
     if (coaches && (!p || !coachesTrainee(coaches, athleteId, caller.athleteId))) return no('not_yours');
     if (!p || !isRosterTrainee(p)) return no('not_in_academy');
     if (p.academy_band_id === packId) return { athleteId, ok: true };
-    if (kept.has(athleteId)) return no(ONLINE_NOT_INJURED);
+    if (another) return no('pack_not_yours');
+    if (kept.has(athleteId)) return no(ONLINE_NO_PACK);
     if ((p.academy_band_id ?? null) !== from) return no('changed');
     const write = db.from('athletes').update({ academy_band_id: packId }).eq('id', athleteId).eq('coach_id', COACH_ID).eq('is_academy', true);
     const saved = await (from === null ? write.is('academy_band_id', null) : write.eq('academy_band_id', from)).select('id');
@@ -173,7 +175,7 @@ export async function addToPack(db: Db, caller: VerifiedCaller, packId: string, 
   };
   const out: PackAdded[] = [];
   for (let i = 0; i < asks.length; i += 10) out.push(...await Promise.all(asks.slice(i, i + 10).map(one)));
-  const went = asks.filter((a) => a.from !== packId && out.some((o) => o.ok && o.athleteId === a.athleteId)).map((a) => ({ id: a.athleteId, from: a.from }));
+  const went = asks.filter((a) => a.from !== packId && out.some((o) => o.ok && o.athleteId === a.athleteId)).map((a) => ({ id: a.athleteId }));
   const coach = await followPack(db, caller, packId, went);
   return out.map((o) => (o.ok && coach.has(o.athleteId) ? { ...o, coach: coach.get(o.athleteId) } : o));
 }

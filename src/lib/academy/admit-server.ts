@@ -22,7 +22,7 @@ import { notifyAthlete } from '@/lib/push';
 import { BACK_IN, writeDated } from '@/lib/admin/leaving-date';
 import { academyApprovalCopy, academyTraineeComingCopy, academyTraineesAssignedCopy } from '@/lib/notifications/copy';
 import { inviteUrl, isInviteFresh } from './intake';
-import { keptOutOf, ONLINE_NOT_INJURED } from './injured-band';
+import { keptOutOf, ONLINE_NO_PACK, onlineOf } from './injured-band';
 import { packCoachId, setPackCoach, standingCoaches, type PackCoach } from './pack-coach';
 import { staffLevelOf, trackColumn, withPlace, type PlaceTrack } from './place';
 import { u21Among } from './u21';
@@ -96,7 +96,7 @@ export async function inviteAction(id: string, caller: VerifiedCaller, body: any
 /**
  *   { action: 'accept', coachIds?: string[], coachId?, bandId?: string | null, keepCoach?: boolean, preview?: boolean, confirmedEmail?: string }
  *
- * `bandId`: the academy pack they go into, 5 to 9 or one that staff opened. With no coach named, the coach is the pack's own (pack-coach).
+ * `bandId`: the academy pack they go into, 5 to 9 or one that staff opened. In TEAMS the coach is the pack's own, whoever was named (pack-coach).
  * null = no pack for now. Absent (an older app): no pack, but for the level staff chose on the card. `keepCoach`: the coach chosen here is
  * the pack's from now on, when it has none.
  *
@@ -188,7 +188,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     if (!row || row.active === false) return NextResponse.json({ error: 'There is no such pack in the academy', code: 'pack_invalid' }, { status: 400 });
     pack = row;
     if ((await keptOutOf(supabase, row.id, [card.athlete_id], track ?? undefined)).size) {
-      return NextResponse.json({ error: 'A trainee of ONLINE moves to TEAMS before the pack of the injured', code: ONLINE_NOT_INJURED }, { status: 409 });
+      return NextResponse.json({ error: 'A trainee of ONLINE is in no pack: they move to TEAMS first', code: ONLINE_NO_PACK }, { status: 409 });
     }
     const own = packCoachId(row);
     packCoach = (await standingCoaches(supabase, [own])).get(own ?? '') ?? null;
@@ -196,8 +196,9 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
       return NextResponse.json({ error: 'This pack is another coach’s', code: 'pack_not_yours' }, { status: 403 });
     }
   }
-  const picked = acceptCoachIds(body, caller, manager, {
-    pairedCoachIds: packCoach && track !== 'online' ? [packCoach.id] : pairedBefore,
+  // One coach takes the whole pack: in TEAMS nobody in it has another.
+  const picked = packCoach ? [packCoach.id] : acceptCoachIds(body, caller, manager, {
+    pairedCoachIds: pairedBefore,
     callerIsCoach: hasRole(caller, 'academy_coach'),
   });
   if (!Array.isArray(picked)) return NextResponse.json({ error: picked.error }, { status: picked.status });
@@ -308,7 +309,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     if (error) console.error('Accept: not accepted, and the card still says it was:', id, errorCode(error));
   };
 
-  const updates: Record<string, unknown> = { is_academy: true, ...(pack ? { academy_band_id: pack.id } : {}),
+  const updates: Record<string, unknown> = { is_academy: true, ...(pack ? { academy_band_id: pack.id } : track === 'online' ? { academy_band_id: null } : {}),
     ...(track ? { academy_track: trackColumn(track), academy_track_source: 'staff' } : {}) };
   if (needsJoin) {
     Object.assign(updates, {
@@ -395,12 +396,12 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
 
   // No pack was said (an older app): the level staff chose on the card (place.ts) is the trainee's level from now on. What the person
   // only asked for is not.
-  if (body?.bandId === undefined) try {
+  if (body?.bandId === undefined && track !== 'online') try {
     const { data: placed } = await supabase.from('academy_candidates').select('intake').eq('id', id).maybeSingle();
     const level = staffLevelOf((placed as { intake?: unknown } | null)?.intake);
     if (level !== null && !isClubNumber(level)) {
       const { data: band } = await supabase.from('academy_bands').select('id').eq('band_number', level).eq('active', true).maybeSingle();
-      if (band) await supabase.from('athletes').update({ academy_band_id: (band as { id: string }).id }).eq('id', athlete.id).is('academy_band_id', null);
+      if (band && !(await onlineOf(supabase, [athlete.id])).size) await supabase.from('athletes').update({ academy_band_id: (band as { id: string }).id }).eq('id', athlete.id).is('academy_band_id', null);
     }
   } catch (err) {
     console.error('Accept: the chosen level is not on the account:', errorCode(err));

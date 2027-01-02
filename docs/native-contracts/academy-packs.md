@@ -12,7 +12,7 @@ Nobody is notified by any of these. All are refused while viewing as somebody.
 
 | | |
 |---|---|
-| `POST /api/academy/packs` | `{ name, purpose?, likeId?, injured?, people? }` → `{ pack: { id, bandNumber, name, purpose }, people }` |
+| `POST /api/academy/packs` | `{ name, purpose?, likeId?, injured?, coachId?, people? }` → `{ pack: { id, bandNumber, name, purpose }, people }` |
 | `PATCH /api/academy/packs/:id` | `{ name?, purpose? }` → `{ pack }` |
 | `DELETE /api/academy/packs/:id` | closes it → `{ closed: true }` |
 | `PUT /api/academy/packs/:id/coach` | `{ coachId \| null, from?, people? }` → `{ coach: { id, name } \| null, people: [{ athleteId, ok }] }`. Whoever runs the academy alone |
@@ -21,7 +21,7 @@ Nobody is notified by any of these. All are refused while viewing as somebody.
 - `name`: one line, 1 to 40. `purpose`: one line up to 120, or null; **the trainees read both**.
 - `likeId`: the level whose paces it starts with. Without it, a trainee with no test of their own gets no workout by pace from this pack.
 - `people` in: `[{ athleteId, from }]`, up to 100; `from` = the id of the level they were shown in, or null.
-- `people` out: `[{ athleteId, ok }]`, and for `ok: false` a `code`: `not_yours`, `not_in_academy`, `changed` (they moved since), `not_saved`, `online_not_injured`. One refusal does not stop the
+- `people` out: `[{ athleteId, ok }]`, and for `ok: false` a `code`: `not_yours`, `not_in_academy`, `changed` (they moved since), `not_saved`, `online_no_pack`, `pack_not_yours`. One refusal does not stop the
   others. `people: null` from the first route = the pack is open and nobody was added.
 - PATCH and DELETE: whoever opened it, or runs the academy. Anybody else: 404 `no_such_pack`.
 - **Packs 1 to 4 are the club's** (Ofer, 2.1.2027). The academy starts at 5; its old level 4 is not offered when accepting, and whoever runs the academy closes it once it is empty (DELETE, `mayEdit: true`).
@@ -31,23 +31,25 @@ Nobody is notified by any of these. All are refused while viewing as somebody.
 
 ## The coach of a pack
 
-Ofer, 2.1.2027: staff choose a pack and the coach follows. Each pack and level has one coach or none; a person may still have another.
+Ofer, 2.1.2027: staff choose a pack and the coach follows. Each pack and level has one coach or none, and that coach is the
+coach of everybody in it, with no limit of trainees.
 
 - In `packs-both`, for whoever runs the academy: `academy.may.coach: true`, `academy.coaches: [{ id, name }]`, `bands[].coachId` (null = none yet), `members[].coachIds`. All absent = an older server, or not theirs to set.
 - `PUT …/coach`: `from` = the coach that was shown; 409 `coach_changed` with `coachId` = somebody set another since. `people` = who of the pack moves to the new coach with it,
   **as the screen listed them before the press**; nobody else is touched. The coaches are told, the trainees are not. 400 `coach_invalid`, 403 `academy_manager_required`.
-  Suggested: everybody whose only coach is the one the pack had, or who has none, is marked; whoever has another coach is listed and not marked.
-- A move to a pack by whoever runs the academy (`…/people`, `trainee-setup`, `bands`, `members/bulk`) brings the pack's coach too, by the same rule. The answer of the first two says
-  `coach: { id, name }` of whoever changed coach. A coach who moves their own trainee keeps them.
-- A coach who opens a pack is its coach.
+  Send everybody in the pack: the coach takes all of it.
+- `POST …/packs` with `coachId`: the pack is opened with its coach (whoever runs the academy; 400 `coach_invalid`), and `people` get them. A coach who opens a pack is its coach.
+- A move to a pack by whoever runs the academy (`…/people`, `trainee-setup`, `bands`, `members/bulk`) brings the pack's coach, whoever coached them before. The answer of the first two
+  says `coach: { id, name }` of whoever is now the pack's coach's. A coach puts nobody in another coach's pack: `pack_not_yours`.
 
-## The pack of the injured
+## ONLINE, and the pack of the injured
 
-Ofer, 2.1.2027: a trainee of ONLINE is not put in it; they move to TEAMS first. `POST … { injured: true }` opens it, and the mark stays under any later name. A
-pack with "פצועים" in its name counts as one without the mark. The server holds to it in every route that puts somebody in a level: here and in
-`members/bulk` the person gets `online_not_injured`; `trainee-setup`, `bands` and `test-analysis` answer 409 with that `code`. Somebody who is in
-it already stays. In `packs-both`: `bands[].injured: true`, and `members[].academyTrack: "online"` (absent = not in ONLINE, or not read). The track is what the staff
-chose, and with `academy_track_from_form` also what the form asked for. Moving somebody who is in the pack to ONLINE is not stopped.
+Ofer, 2.1.2027: **a trainee of ONLINE is in no pack**; they move to TEAMS first. Every route that puts somebody in a pack or level holds to it: here and in `members/bulk` the
+person gets `online_no_pack`; `trainee-setup`, `bands` and the acceptance answer 409 with that `code`; `test-analysis` saves without a pack. Moving somebody to ONLINE
+(`online/track`, the card's `place`) takes their pack off; the coach stays. Somebody who was in a pack before this rule stays there until they are moved.
+
+`POST … { injured: true }` opens the pack of the injured, and the mark stays under any later name; "פצועים" in the name counts without it. In `packs-both`: `bands[].injured: true`,
+and `members[].academyTrack: "online"` (absent = not in ONLINE, or not read): what the staff chose, and with `academy_track_from_form` also what the form asked for.
 
 Refusals: 400 `bad_name | bad_purpose | bad_request | no_such_level`, 403 `view_as_read_only | academy_staff_required`, 404 `not_found` (the switch) `| no_such_pack`,
 409 `name_taken | busy | pack_not_empty | no_table`. "דבוקה 2" and "רמה 5" are `name_taken` too: they are read as the club's packs and the six levels.

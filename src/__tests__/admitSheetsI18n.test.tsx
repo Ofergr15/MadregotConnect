@@ -151,7 +151,7 @@ describe('AdmitSheets copy', () => {
     await act(async () => { fireEvent.click(radio()[0]); });
     expect((button('בחרו מאמן') as HTMLButtonElement).disabled).toBe(true);   // pack 5 has none
     await act(async () => { fireEvent.click(radio()[1]); });
-    expect(html()).toContain('להחליף לאדם הזה');
+    expect(html()).not.toContain('להחליף');   // one coach for the whole pack
     await act(async () => { fireEvent.click(button('קבלה ושליחה')); });
     expect(sent.at(-1)).toEqual({ id: 'c1', action: 'accept', coachIds: ['k2'], bandId: 'p10' });
     expect(html()).toContain('הקבלה לאקדמיה נרשמה · SUB 3:20 · בליווי Yoni');

@@ -3,8 +3,8 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { mayCoach } from '@/lib/academy/pairing-server';
-import { followPack } from '@/lib/academy/pack-coach';
-import { keptOutOf, ONLINE_NOT_INJURED } from '@/lib/academy/injured-band';
+import { followPack, packOfAnother } from '@/lib/academy/pack-coach';
+import { keptOutOf, ONLINE_NO_PACK } from '@/lib/academy/injured-band';
 import { apiError } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
 import { isCoachingType, setupMissing } from '@/lib/academy/trainee-setup';
@@ -112,7 +112,7 @@ async function moveLevel(db: ReturnType<typeof createServerClient>, caller: Veri
   const { data, error } = await (from === null ? write.is('academy_band_id', null) : write.eq('academy_band_id', from)).select('id');
   if (error) return failed('save', error);
   if (data?.length) {
-    const coach = from === to ? undefined : (await followPack(db, caller, to, [{ id: athleteId, from }])).get(athleteId);
+    const coach = from === to ? undefined : (await followPack(db, caller, to, [{ id: athleteId }])).get(athleteId);
     return NextResponse.json({ ok: true, bandId: to, ...(coach ? { coach } : {}) });
   }
   const now = await db.from('athletes').select('is_academy, academy_band_id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
@@ -248,7 +248,8 @@ export async function PUT(request: Request) {
       return null;
     });
     if (!kept) return NextResponse.json({ error: 'Failed to save' }, { status: 503 });
-    if (kept.size) return NextResponse.json({ error: 'A trainee of ONLINE moves to TEAMS before the pack of the injured', code: ONLINE_NOT_INJURED }, { status: 409 });
+    if (kept.size) return NextResponse.json({ error: 'A trainee of ONLINE is in no pack: they move to TEAMS first', code: ONLINE_NO_PACK }, { status: 409 });
+    if (b.bandId !== shown?.level && await packOfAnother(db, g.caller, b.bandId as string | null)) return NextResponse.json({ error: 'This pack is another coach’s', code: 'pack_not_yours' }, { status: 403 });
     patch.academy_band_id = b.bandId;
   }
   if (b && 'baseline' in b) {
@@ -262,5 +263,6 @@ export async function PUT(request: Request) {
     console.error('[academy/trainee-setup] save failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
+  if (typeof patch.academy_band_id === 'string') await followPack(db, g.caller, patch.academy_band_id, [{ id: athleteId }]);
   return NextResponse.json({ ok: true });
 }

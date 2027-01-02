@@ -14,7 +14,9 @@ import { coachesOf, coachIdsByTrainee } from './trainee-coaches';
  * The coach of an academy pack (the owner, 2.1.2027): staff choose a pack, and the coach follows from it. Whoever runs the academy says who
  * coaches each pack. Kept in `academy_bands.pace_profile.coachId`, beside the pack's other marks (open-packs, injured-band): no migration.
  *
- * Who coaches a PERSON is still the pairing (trainee-coaches) and nothing else. The pack's coach is only where it starts: one person may have another.
+ * One coach takes the whole pack, with no limit of trainees (the owner, 2.1.2027, 18:47): a pack is opened, it gets its coach, and then it receives
+ * runners. Who coaches a PERSON is still read from the pairing (trainee-coaches) alone; this file is what keeps the two the same in TEAMS.
+ * A trainee of ONLINE has a coach of their own, whatever pack they are in.
  */
 type Db = ReturnType<typeof createServerClient>;
 export interface PackCoach { id: string; name: string }
@@ -38,6 +40,20 @@ export async function academyCoaches(db: Db): Promise<PackCoach[]> {
   const people = await fetchAllRows<CoachCandidateRow & { name: string | null }>((from, to) => db.from('athletes').select('id, name, role, extra_roles, status, approved')
     .eq('coach_id', COACH_ID).order('name').order('id').range(from, to) as never);
   return people.filter(canTakeTrainees).map((c) => ({ id: c.id, name: c.name ?? '' }));
+}
+
+async function coachOfPack(db: Db, bandId: string): Promise<PackCoach | null> {
+  const { data, error } = await db.from('academy_bands').select('id, pace_profile').eq('id', bandId).maybeSingle();
+  if (error) throw error;
+  const own = packCoachId(data as { pace_profile?: unknown } | null);
+  return own ? (await standingCoaches(db, [own])).get(own) ?? null : null;
+}
+
+/** A coach who does not run the academy, and a pack that another coach has: they put nobody in it. */
+export async function packOfAnother(db: Db, caller: VerifiedCaller, bandId: string | null): Promise<boolean> {
+  if (!bandId || isAcademyManager(caller)) return false;
+  const coach = await coachOfPack(db, bandId);
+  return !!coach && coach.id !== caller.athleteId;
 }
 
 /** These people to this coach alone. The coaches are told; the trainees are not. Who was moved. */
@@ -65,28 +81,18 @@ async function handOver(db: Db, caller: VerifiedCaller, coach: PackCoach, people
 }
 
 /**
- * After somebody was moved to a pack by whoever runs the academy: the coach follows. Only for a person whose coach came from the pack they left, or who has
- * none: a coach that was chosen for that one person stays. Only in TEAMS: a trainee of ONLINE has a coach of their own (the owner, 2.1.2027). A coach who moves their own trainee keeps them. Never fails the move, which is
+ * After somebody was moved to a pack by whoever runs the academy: the pack's coach is theirs, whoever coached them before. Only in TEAMS. A pack with
+ * no coach changes nobody's. A coach moves people only into a pack that is not another coach's (packOfAnother). Never fails the move, which is
  * already written. Out: whose coach is now the pack's.
  */
-export async function followPack(db: Db, caller: VerifiedCaller, bandId: string | null, moved: Array<{ id: string; from: string | null }>): Promise<Map<string, PackCoach>> {
+export async function followPack(db: Db, caller: VerifiedCaller, bandId: string | null, moved: Array<{ id: string }>): Promise<Map<string, PackCoach>> {
   const out = new Map<string, PackCoach>();
   if (!bandId || !moved.length || !isAcademyManager(caller)) return out;
   try {
-    const bandIds = [...new Set([bandId, ...moved.map((m) => m.from)].filter((b): b is string => !!b))];
-    const { data, error } = await db.from('academy_bands').select('id, pace_profile').in('id', bandIds);
-    if (error) throw error;
-    const coachOf = new Map(((data ?? []) as Array<{ id: string; pace_profile: unknown }>).map((b) => [b.id, packCoachId(b)]));
-    const coach = (await standingCoaches(db, [coachOf.get(bandId) ?? null])).get(coachOf.get(bandId) ?? '');
+    const coach = await coachOfPack(db, bandId);
     if (!coach) return out;
     const [people, online] = await Promise.all([readPeople(db, moved.map((m) => m.id)), onlineOf(db, moved.map((m) => m.id))]);
-    const follow = people.filter((p) => {
-      if (online.has(p.id)) return false;
-      const from = moved.find((m) => m.id === p.id)?.from;
-      const old = from ? coachOf.get(from) : null;
-      return !p.coaches.length || (!!old && p.coaches.length === 1 && p.coaches[0] === old);
-    });
-    for (const id of await handOver(db, caller, coach, follow)) out.set(id, coach);
+    for (const id of await handOver(db, caller, coach, people.filter((p) => !online.has(p.id)))) out.set(id, coach);
   } catch (err) {
     console.error('pack coach: did not follow the move:', errorCode(err));
   }
@@ -107,7 +113,7 @@ export type SetPackCoach =
 
 /**
  * Who coaches this pack from now on. `from`: the coach that was shown. `people`: who of the pack moves to the new coach with it, as the
- * screen listed them before the press; nobody else is touched, and somebody who left the pack meanwhile is not moved.
+ * screen listed them before the press; nobody else is touched. Somebody who left the pack meanwhile, or is in ONLINE, is not moved.
  */
 export async function setPackCoach(db: Db, caller: VerifiedCaller, bandId: string, input: { coachId: string | null; from?: string | null; people?: string[] }): Promise<SetPackCoach> {
   const coach = input.coachId ? (await standingCoaches(db, [input.coachId])).get(input.coachId) ?? null : null;
@@ -129,6 +135,7 @@ export async function setPackCoach(db: Db, caller: VerifiedCaller, bandId: strin
   if (!coach || !ids.length) return { coach, people: [] };
   // The pack has its coach whatever happens to the people: each is answered for.
   const people = await readPeople(db, ids).catch((err: unknown) => { console.error('pack coach: people not read:', errorCode(err)); return []; });
-  const done = await handOver(db, caller, coach, people.filter((p) => p.band === bandId));
+  const online = people.length ? await onlineOf(db, people.map((p) => p.id)) : new Set<string>();
+  const done = await handOver(db, caller, coach, people.filter((p) => p.band === bandId && !online.has(p.id)));
   return { coach, people: ids.map((athleteId) => ({ athleteId, ok: done.has(athleteId) })) };
 }

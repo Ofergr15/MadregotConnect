@@ -128,7 +128,7 @@ function sendError(t: T, json: any, fallback: string): string {
   if (json?.code === 'email_mismatch') return t('emailsDiffer');
   if (json?.code === 'email_changed') return t('emailChanged');
   if (json?.code === 'pack_invalid') return t('packGone');
-  if (json?.code === 'online_not_injured') return t('onlineNotInjured');
+  if (json?.code === 'online_no_pack') return t('onlineNoPack');
   if (json?.code === 'email_in_use') return t('emailInUse');
   if (json?.error === 'email-not-allowed') return t('emailNotAllowed');
   if (json?.email && json.email.ok === false) return t('emailNotSent', { reason: json.email.reason });
@@ -241,8 +241,6 @@ export function AcceptSheet({
   const [packId, setPackId] = useState<string | null | undefined>(undefined);
   // Asked first, by whoever runs the academy: TEAMS has a pack and its coach, ONLINE has a coach.
   const [way, setWay] = useState<Track | null>(null);
-  const [changing, setChanging] = useState(false);
-  const [keep, setKeep] = useState(true);
   const [preview, setPreview] = useState<{ html: string; to: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -269,19 +267,16 @@ export function AcceptSheet({
     const start = packs.find(p => p.id === bandId) ?? (level?.staff ? packs.find(p => p.n === level.staff) : undefined);
     setPackId(start?.id);
     setWay(track?.staff ?? null);
-    setChanging(false);
-    setKeep(true);
     setCoachIds(!isManager ? (mine ? [mine.id] : []) : preset.length ? preset : start?.coachId && track?.staff !== 'online' ? [start.coachId] : []);
   }, [open, candidateId, coaches, myId, presetCoachIds, packs, level, track, bandId, isManager]);
 
   const asksWay = isManager && !!packs && !!track;
   const online = asksWay && way === 'online';
-  // ONLINE has no pack to choose. One they are in already stays as it is.
+  // ONLINE is in no pack.
   const pack = online ? undefined : packs?.find(p => p.id === packId);
   function chooseWay(next: Track) {
     setMessage(null);
     setWay(next);
-    setChanging(false);
     // The coach that came with a pack goes with it, and comes back with it.
     if (next === 'online' && pack?.coachId && coachIds.length === 1 && coachIds[0] === pack.coachId) setCoachIds([]);
     const back = packs?.find(p => p.id === packId);
@@ -290,14 +285,13 @@ export function AcceptSheet({
   function choosePack(next: FunnelPack | null) {
     setMessage(null);
     setPackId(next?.id ?? null);
-    setChanging(false);
     if (!isManager) return;
     // The coach of the pack. A coach that came with the pack chosen before goes with it.
     if (next?.coachId) setCoachIds([next.coachId]);
     else if (pack?.coachId && coachIds.length === 1 && coachIds[0] === pack.coachId) setCoachIds([]);
   }
   const keeps = isManager && !!pack && !pack.coachId && coachIds.length === 1;
-  const choice = online ? { track: way, ...(bandId ? {} : { bandId: null }) } : packs && packId !== undefined ? { bandId: packId, ...(keeps && keep ? { keepCoach: true } : {}), ...(asksWay && way ? { track: way } : {}) } : {};
+  const choice = online ? { track: way, bandId: null } : packs && packId !== undefined ? { bandId: packId, ...(keeps ? { keepCoach: true } : {}), ...(asksWay && way ? { track: way } : {}) } : {};
   const waits = !!packs && !online && packId === undefined;
 
   useEffect(() => {
@@ -397,10 +391,9 @@ export function AcceptSheet({
               </fieldset>
             )}
             <p className="mb-1.5 px-1 text-xs font-semibold text-ink-500">{t(packs ? 'coach' : 'assignCoaches')}</p>
-            {isManager && pack?.coachId && !changing ? (
-              <div className="flex min-h-[52px] items-center justify-between gap-3 rounded-card bg-page px-3.5 py-1">
+            {isManager && pack?.coachId ? (
+              <div className="flex min-h-[52px] items-center rounded-card bg-page px-3.5 py-1">
                 <span className="min-w-0 text-sm font-bold text-ink-900" dir="auto">{names}</span>
-                <button type="button" className="min-h-[44px] shrink-0 text-sm font-semibold text-brand-600 underline underline-offset-4" disabled={busy || message?.ok === true} onClick={() => setChanging(true)}>{t('changeCoach')}</button>
               </div>
             ) : isManager ? (
               <CoachesPicker
@@ -408,18 +401,14 @@ export function AcceptSheet({
                 value={coachIds}
                 onChange={setCoachIds}
                 sets={[[]]}
-                multi={multiCoach !== false}
+                // A pack has one coach.
+                multi={multiCoach !== false && !pack}
                 showLoad={coaches.some(c => typeof c.trainees === 'number')}
               />
             ) : (
               <p className="rounded-card bg-page px-3 py-3 text-sm text-ink-700" dir="auto">{names || t('noCoach')}</p>
             )}
-            {keeps && (
-              <label className="mt-2 flex min-h-[44px] cursor-pointer items-center gap-2.5 px-1 text-sm text-ink-700">
-                <input type="checkbox" className="h-5 w-5 shrink-0" checked={keep} disabled={busy || message?.ok === true} onChange={e => setKeep(e.target.checked)} />
-                <span dir="auto">{t('keepCoach', { coach: names, pack: pack.name })}</span>
-              </label>
-            )}
+            {keeps && <p className="mt-2 px-1 text-sm text-ink-700" dir="auto">{t('keepCoach', { coach: names, pack: pack.name })}</p>}
             <p className="mt-2 text-xs text-ink-500" dir="auto">
               {t(online ? 'acceptHintOnline' : packs ? 'acceptHintPack' : 'acceptHint')}
             </p>
