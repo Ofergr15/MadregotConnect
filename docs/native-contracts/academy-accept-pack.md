@@ -18,4 +18,9 @@ The answer adds `packName`. Refusals, before anybody is let in: 400 `pack_invali
 Ofer, 2.1.2027: a pack is opened, gets its coach, and then receives runners. One coach takes the whole pack, and a coach has **no limit of trainees**: show how
 many they have, never "5 of 8". ONLINE is in no pack: a coach and a plan of their own.
 
+**Placed ahead (2.1.2027).** Whoever runs the academy may put an applicant who still waits in a pack (`POST /api/academy/packs/:id/people`, or `PUT /api/academy/trainee-setup`): the pack's
+coach is theirs, nobody is let in and nobody is told. `GET /api/admin/packs-both` lists them with `waiting: true` and "(מחכה לאישור)" in `name`: to the manager always, to a coach once they have
+a pack. An accept with no `bandId` (an app up to 64) goes into that pack with its coach, whoever it names; `bandId: null` still says no pack. Their coach is told at the acceptance.
+While they wait, `coachName` of the candidate is "coach · pack".
+
 Pinned by `src/__tests__/packCoach.test.ts`.

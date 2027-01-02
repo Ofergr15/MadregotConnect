@@ -215,7 +215,7 @@ async function emailsByCandidate(supabase: Db, rows: CandidateDbRow[], unread: U
  * that failed throws.
  */
 async function cardDetails(supabase: Db, rows: CandidateDbRow[], unread: Unread) {
-  const out: Record<string, { intake: Record<string, unknown> | null; coachName: string | null; coachIds: string[]; bandId: string | null; track: string | null }> = {};
+  const out: Record<string, { intake: Record<string, unknown> | null; coachName: string | null; coachIds: string[]; bandId: string | null; packName?: string | null; track: string | null }> = {};
   const ids = rows.map(r => String(r.id));
   if (!ids.length) return out;
   for (const id of ids) out[id] = { intake: null, coachName: null, coachIds: [], bandId: null, track: null };
@@ -258,7 +258,20 @@ async function cardDetails(supabase: Db, rows: CandidateDbRow[], unread: Unread)
       out[card].coachName = coachNames.length ? coachNames.join(', ') : null;
     }
   } catch (err) { unread('coachNames', err); }
+  const packs = [...new Set(Object.values(out).map((d) => d.bandId).filter((b): b is string => !!b))];
+  if (packs.length) try {
+    const { data, error } = await supabase.from('academy_bands').select('id, name, active').in('id', packs);
+    if (error && !isSchemaMissing(error)) unread('packs', error);
+    const names = new Map(((data || []) as Array<{ id: string; name?: string | null; active?: boolean | null }>).filter((b) => b.active !== false).map((b) => [b.id, b.name ?? null]));
+    for (const d of Object.values(out)) if (d.bandId) d.packName = names.get(d.bandId) ?? null;
+  } catch (err) { unread('packs', err); }
   return out;
+}
+
+/** While they wait, the pack staff set ahead is said beside its coach: the accept sheet of an app that knows nothing of packs (up to 64) shows both. */
+function withPack(d: { coachName: string | null; packName?: string | null } | undefined, r: CandidateDbRow): string | null {
+  if (!d?.coachName) return null;
+  return d.packName && !r.accepted_at && !r.archived_at ? `${d.coachName} · ${d.packName}` : d.coachName;
 }
 
 // The funnel is the academy manager's (see canAdmitToAcademy): candidates' phone
@@ -366,7 +379,7 @@ export async function GET(request: Request) {
         ...(asked[String(r.id)] ? { askedEmail: asked[String(r.id)] } : {}),
         emails: (emails as Record<string, unknown[]>)[String(r.id)] || [],
         intake: details[String(r.id)]?.intake ?? null,
-        coachName: details[String(r.id)]?.coachName ?? null,
+        coachName: withPack(details[String(r.id)], r),
         coachIds: details[String(r.id)]?.coachIds ?? [],
         // Asked for, set by staff on the card, and in now: three things (place.ts).
         level: { asked: askedLevelOf(details[String(r.id)]?.intake), staff: staffLevelOf(details[String(r.id)]?.intake) },

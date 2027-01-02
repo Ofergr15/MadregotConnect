@@ -29,7 +29,7 @@ beforeEach(() => {
     schema: {
       feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
       groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
-      athletes: ['id', 'coach_id', 'name', 'email', 'group_id', 'status', 'approved', 'is_academy', 'role', 'extra_roles', 'is_super_user', 'is_test_account', 'academy_coach_id', 'academy_band_id', 'academy_track', 'academy_joined_on',
+      athletes: ['id', 'onboarding_status', 'coach_id', 'name', 'email', 'group_id', 'status', 'approved', 'is_academy', 'role', 'extra_roles', 'is_super_user', 'is_test_account', 'academy_coach_id', 'academy_band_id', 'academy_track', 'academy_joined_on',
         'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'birth_date', 'is_youth'],
       academy_bands: ['id', 'band_number', 'name', 'goal', 'pace_profile', 'sort_order', 'active', 'updated_at'],
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],

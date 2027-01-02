@@ -1271,6 +1271,9 @@ and every manager's move to a pack (`followPack`), bring the pack's coach, whoev
 Recorded staff read, **2027-01-02** (Ofer: coaches check everybody's pack before a week goes out; behind `packs_both`, per person, off by default): `GET /api/admin/packs-both` gives an academy coach
 **the whole academy** by pack: names, pack, track, coach, and whether there is a test. `mine` marks their own; moving and the injured stay their own alone. No address, age, pain or health. Pinned by `packsBoth.test.ts`.
 
+Recorded staff read, **2027-01-02** (Ofer: place those who wait, then accept them with the placement in front of me): **an applicant of the academy may be put in a pack, with its coach, before the acceptance**
+(`waitsForAnswer`). It lets nobody in and tells nobody; the coach hears of them at the acceptance. `packs-both` names them beside the trainees, marked as waiting: to an academy coach only once they have a pack. Nothing else of an applicant reaches a coach. Contract `docs/native-contracts/academy-accept-pack.md`.
+
 Recorded change, **2027-01-02** (Ofer): **packs 1 to 4 are the club's and the academy starts at 5** (`isClubNumber`, `lib/academy/bands.ts`). The academy's old level 4 is offered nowhere; "דבוקה 4 …" in an old form is still read.
 
 Recorded staff read, **2027-01-02**: `GET /api/admin/entry-queue` (gate unchanged) gives `phoneKind`: `iphone | android | unknown`, beside a partial connection of somebody who was let in. Only the kind: no

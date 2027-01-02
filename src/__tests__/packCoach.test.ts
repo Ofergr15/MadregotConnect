@@ -224,3 +224,55 @@ describe('accepting into a pack', () => {
     expect(person(C).academy_band_id ?? null).toBeNull();
   });
 });
+
+describe('placed ahead of the acceptance', () => {
+  const waits = () => Object.assign(person(NEW), { onboarding_status: 'academy_pending' });
+  const board = async () => (await said(await (await import('@/app/api/admin/packs-both/route')).GET(req()))).body.academy.members as Row[];
+
+  it('whoever runs the academy puts an applicant in a pack: its coach is theirs, they stay outside, and nobody is told', async () => {
+    waits();
+    expect((await move(SUB, [{ athleteId: NEW, from: null }])).body.people).toEqual([{ athleteId: NEW, ok: true, coach: { id: SAHAR, name: 'סהר' } }]);
+    expect(person(NEW)).toMatchObject({ academy_band_id: SUB, approved: false, status: 'invited' });
+    expect(coachesOf(NEW)).toEqual([SAHAR]);
+    expect(h.told).toEqual([]);
+    expect(h.mails).toEqual([]);
+  });
+
+  it('the packs page shows them as waiting: to the manager always, to a coach once they have a pack', async () => {
+    waits();
+    expect((await board()).find((m) => m.athleteId === NEW)).toMatchObject({ waiting: true, band: null, name: expect.stringContaining('(מחכה לאישור)') });
+    as(YAIR, 'academy_coach');
+    expect((await board()).some((m) => m.athleteId === NEW)).toBe(false);
+    person(NEW).academy_band_id = SUB;
+    expect((await board()).find((m) => m.athleteId === NEW)).toMatchObject({ waiting: true, mine: false, band: { id: SUB } });
+    db.tables.academy_candidates[0].archived_at = '2027-01-02T00:00:00Z';
+    expect((await board()).some((m) => m.athleteId === NEW)).toBe(false);
+  });
+
+  it('an app that says no pack accepts into it, with its coach, whoever it names', async () => {
+    waits();
+    await move(SUB, [{ athleteId: NEW, from: null }]);
+    const r = await accept({ coachIds: [YAIR] });
+    expect(r).toMatchObject({ status: 200, body: { coachIds: [SAHAR], packName: 'SUB 3:20' } });
+    expect(person(NEW)).toMatchObject({ approved: true, academy_band_id: SUB });
+    expect(coachesOf(NEW)).toEqual([SAHAR]);
+    expect(h.told.filter((t) => t.kind === 'academy_trainee_assigned').map((t) => t.athleteId)).toEqual([SAHAR]);
+  });
+
+  it('with no coach named at all too, and the card says both before it', async () => {
+    waits();
+    await move(SUB, [{ athleteId: NEW, from: null }]);
+    const card = (await said(await (await import('@/app/api/academy/candidates/route')).GET(req()))).body.candidates[0];
+    expect(card).toMatchObject({ coachName: 'סהר · SUB 3:20', bandId: SUB, coachIds: [SAHAR] });
+    expect((await accept({})).body).toMatchObject({ coachIds: [SAHAR], packName: 'SUB 3:20' });
+  });
+
+  it('a pack that closed since is not theirs, and an academy coach does not place an applicant', async () => {
+    waits();
+    person(NEW).academy_band_id = SHUT; person(NEW).academy_coach_id = YAIR;
+    expect((await accept({})).body).toMatchObject({ coachIds: [YAIR], packName: null });
+    Object.assign(person(NEW), { approved: false, academy_band_id: null });
+    as(YAIR, 'academy_coach');
+    expect((await move(B4, [{ athleteId: NEW, from: null }])).body.people[0].ok).toBe(false);
+  });
+});
