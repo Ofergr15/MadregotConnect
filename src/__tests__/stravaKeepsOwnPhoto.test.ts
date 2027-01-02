@@ -15,6 +15,8 @@ const db = createMemoryDb({
   unique: { athletes: [['strava_athlete_id']], app_settings: [['key']] },
 });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+// The sign-up as it was: a stranger from Strava gets a waiting row (with the one form on, they are sent to /register and nothing is written).
+vi.mock('@/lib/join/signup-flow-server', () => ({ signupFlowSwitches: async () => ({ on: false, u21: false }) }));
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => db.client }));
 vi.mock('@/lib/auth/synthetic-session', () => ({
   createSyntheticSession: async () => ({ session: { access_token: 'a', refresh_token: 'r', expires_in: 3600, token_type: 'bearer' }, user: { id: 'u' }, error: null }),

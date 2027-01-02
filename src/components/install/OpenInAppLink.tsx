@@ -30,14 +30,14 @@ export function OpenInAppLink({ path }: { path?: string }) {
   if (!on) return null;
   return (
     <div dir="rtl" lang="he" className="mx-auto w-full max-w-sm px-4 pt-4" data-testid="open-in-app-link">
-      <div className="rounded-card bg-card p-4 text-center">
+      <div className="rounded-[20px] bg-white p-4 text-center">
         <a
           href={nativeAppHref(path ?? pathname)}
-          className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-brand-600 px-5 text-[15px] font-bold text-white"
+          className="inline-flex min-h-[56px] w-full items-center justify-center rounded-[18px] bg-ink-900 px-5 text-[17px] font-bold text-white"
         >
           פתיחה באפליקציה של מדרגות
         </a>
-        <p className="mt-2 text-xs text-ink-500">
+        <p className="mt-2 text-[13px] text-[#55555B]">
           לאפליקציה לאייפון (בבטא, דרך TestFlight). אם היא לא מותקנת, ממשיכים כאן בדפדפן.
         </p>
       </div>

@@ -4,6 +4,7 @@ import { cronAt, plannedWeek, seed, world } from './helpers/academy-report-club'
 /**
  * `academy_report_sunday_week` off: the weekly mail to the coaches, letter for letter. The snapshot was WRITTEN BY the code before
  * the switch (43225cafe), by running this file there. Never refresh it from a branch that touches the mail. Made-up people only.
+ * 01.01.2027: the logo cell alone was changed in it (centred, as in every mail); the words and the numbers are as they were.
  */
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => world.db.client }));
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));

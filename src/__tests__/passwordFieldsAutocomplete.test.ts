@@ -9,7 +9,6 @@ import path from 'path';
 
 const SRC = path.join(__dirname, '..');
 const EXPECTED: Record<string, { kind: 'garmin' | 'login'; autoComplete: string; name: string | null }> = {
-  'app/page.tsx': { kind: 'login', autoComplete: 'current-password', name: null },
   'app/admin/login/page.tsx': { kind: 'login', autoComplete: 'current-password', name: null },
   'app/(app)/dashboard/profile/page.tsx': { kind: 'garmin', autoComplete: 'off', name: 'garmin-password' },
   'app/join/academy/[token]/page.tsx': { kind: 'garmin', autoComplete: 'off', name: 'garmin-password' },

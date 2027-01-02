@@ -11,6 +11,7 @@
 // A test waiting for approval is not a test yet (test-state.ts): the row says so and its
 // action is "לאשר", because the next step is the coach's, not the trainee's.
 
+import { isOpenedPack } from './bands';
 import { testStateOf, type TestRow as StateRow, type TestState } from './test-state';
 
 export type ItemKey = 'test' | 'band' | 'coach' | 'goal';
@@ -179,9 +180,11 @@ export interface CheckBand {
  */
 export function bandCheck(paceSec: number | null, bandId: string | null, bands: CheckBand[]): BandCheck {
   const mine = bands.find(b => b.id === bandId) ?? null;
+  // A pack the staff opened has the paces of the level it was made like: there is no "nearer" one to send them to.
+  if (mine && isOpenedPack(mine.bandNumber)) return { kind: 'noRanges', bandNumber: mine.bandNumber };
   if (!mine) return { kind: 'noBand' };
   if (paceSec === null) return { kind: 'noPace' };
-  const withPace = bands.filter(b => typeof b.thresholdPaceSec === 'number' && b.thresholdPaceSec > 0);
+  const withPace = bands.filter(b => !isOpenedPack(b.bandNumber) && typeof b.thresholdPaceSec === 'number' && b.thresholdPaceSec > 0);
   if (!withPace.length || !(typeof mine.thresholdPaceSec === 'number' && mine.thresholdPaceSec > 0)) {
     return { kind: 'noRanges', bandNumber: mine.bandNumber };
   }

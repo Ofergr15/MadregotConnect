@@ -5,6 +5,7 @@ import { clearIdentityKeys } from '@/lib/auth/identity-keys';
 import { blockSilentReauth } from '@/lib/auth/silent-reauth';
 import { heldToken, invalidateBearerToken } from '@/lib/auth/bearer-headers';
 import { clearPendingVerifier } from '@/lib/auth/login-handoff';
+import { forgetReturnTo } from '@/lib/auth/return-to';
 
 /**
  * Sign out for real, everywhere this browser keeps a claim to an identity.
@@ -51,5 +52,6 @@ export async function signOutEverywhere(): Promise<void> {
   // this page can send the last person's token again.
   invalidateBearerToken();
   clearPendingVerifier();
+  forgetReturnTo();
   clearIdentityKeys();
 }

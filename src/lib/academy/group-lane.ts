@@ -12,6 +12,7 @@
 // same way.
 
 import { ParsedWorkout } from '@/lib/ai/types';
+import { isOpenedPack } from './bands';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
 
 export type Lane = 1 | 2 | 3;
@@ -33,6 +34,8 @@ export const LANE_MARKS: Record<Lane, string> = { 1: '❶', 2: '❷', 3: '❸' }
  */
 export function laneForBand(bandNumber: number | null | undefined): Lane | null {
   if (typeof bandNumber !== 'number') return null;
+  // A pack the staff opened: its number is the order it was opened in, and says nothing about pace.
+  if (isOpenedPack(bandNumber)) return null;
   if (bandNumber <= 5) return 1;
   if (bandNumber <= 7) return 2;
   return 3;

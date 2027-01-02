@@ -162,7 +162,7 @@ export async function POST(req: NextRequest) {
       // Nothing to write (a kept pause, no pack and no week day): an empty update matches no row, and would
       // read as "removed". The row is only read, with the same condition.
       const { data, error: updateError } = Object.keys(updates).length
-        ? await supabase.from('athletes').update(updates).eq('id', athlete.id).or(NOT_REMOVED).select(COLUMNS).maybeSingle()
+        ? await supabase.from('athletes').update(updates).eq('id', athlete.id).or(NOT_REMOVED).select(`${COLUMNS}, status`).maybeSingle()
         : await supabase.from('athletes').select(COLUMNS).eq('id', athlete.id).or(NOT_REMOVED).maybeSingle();
 
       if (updateError) {
@@ -176,8 +176,9 @@ export async function POST(req: NextRequest) {
       await syncClubFollows(supabase, athlete.id);
     } catch { /* best-effort — never break the group update itself */ }
 
-    if (clubPack) delete updated?.email;
-    return NextResponse.json({ success: true, athlete: updated });
+    const { status: _readForTheFilter, ...saved } = updated;
+    if (clubPack) delete saved.email;
+    return NextResponse.json({ success: true, athlete: saved });
   } catch (error: any) {
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }

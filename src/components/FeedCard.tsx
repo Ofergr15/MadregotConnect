@@ -106,7 +106,7 @@ export function AuthorRow({ item }: { item: FeedItem }) {
       <span className="shrink-0 rounded-full" style={pack && pack.index >= 0 ? { boxShadow: `0 0 0 2px #fff, 0 0 0 4px ${pack.hex}` } : undefined}>
         {club
           // eslint-disable-next-line @next/next/no-img-element
-          ? <img src="/images/logo.png" alt="" className="h-[34px] w-[34px] rounded-full bg-white object-contain p-0.5 ring-1 ring-black/10" />
+          ? <img src="/images/icon-192.png" alt="" className="h-[34px] w-[34px] rounded-full bg-white object-cover ring-1 ring-black/10" />
           : <FeedAvatar name={item.author.name} url={item.author.avatarUrl} className="h-[34px] w-[34px]" />}
       </span>
       {/* flex-1: a short second line ("עכשיו") left the block too narrow and cut the name. */}

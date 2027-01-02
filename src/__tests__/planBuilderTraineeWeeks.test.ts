@@ -171,6 +171,16 @@ describe('weekState', () => {
     expect(s.audience).toEqual({ runners: 1, garmin: 1, academy: 1 });
   });
 
+  it('a week of theirs that an old page stored with no version is the start, and not the club\'s', async () => {
+    tables.weekly_plan_versions.push(ver({ id: 'g1', body: body('club') }));
+    const { COACH_ID } = await import('@/lib/constants');
+    tables.weekly_plans.push({ id: 'p1', coach_id: COACH_ID, athlete_id: MAYA, week_start_date: W, created_at: '2026-01-01', status: 'draft', parsed_workouts: body('maya') });
+    const s: any = await S.weekState(db, W, 'c1', MAYA);
+    expect(s).toMatchObject({ fromClub: false, published: null, draft: { id: null, version: 0 } });
+    expect(s.draft.body.workouts.map((w: any) => w.name)).toEqual(body('maya').workouts.map((w: any) => w.name));
+    expect(s.weekVersion).toBeTruthy();
+  });
+
   it('once the trainee has a version, fromClub is false and the group week is not shown', async () => {
     tables.weekly_plan_versions.push(ver({ id: 'g1', body: body('club') }), ver({ id: 'm1', state: 'draft', athlete_id: MAYA, body: body('maya') }));
     const s: any = await S.weekState(db, W, 'c1', MAYA);

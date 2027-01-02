@@ -12,12 +12,12 @@ import { isPeopleNotRead, PeopleNotRead } from '@/lib/notifications/people-not-r
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import { COACH_ID } from '@/lib/constants';
 import { CLUB_ACCOUNT_ROLE } from '@/lib/notifications/prefs';
-import { REMINDER_KIND, type PlannedReminder } from '@/lib/survey-reminders';
+import { REMINDER_KINDS, reminderKind, reminderPeople, type PlannedReminder, type ReminderWho } from '@/lib/survey-reminders';
 import { getPlanWeekStart, israelNow, israelToday } from '@/lib/utils';
 import { overrideFor, OVERRIDES_KEY, type OverrideStore } from '@/lib/week-setup/model';
 import { isMissingColumn } from '@/lib/publish/pin';
 import { israelWallToUtc } from '@/lib/notifications/scheduling';
-import { pickBilingual, SURVEY_PROMPT_BODY, SURVEY_REMIND_BODY, type PushCopy } from '@/lib/notifications/copy';
+import { pickBilingual, SURVEY_PROMPT_BODY, SURVEY_REMIND_BODY, SURVEY_STILL_OPEN_BODY, type PushCopy } from '@/lib/notifications/copy';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 
 /**
@@ -205,6 +205,8 @@ export async function notifySurveyNonResponders(opts: {
    * being nudged in the evening to answer "again"; see cron/tick Stage 4.
    */
   answeredElsewhere?: Iterable<string>;
+  /** Who of the audience: whoever has not answered (the default), everybody, or only who has. */
+  who?: ReminderWho;
   /** For the cron, which asks again a minute later: who answered and who is asked. Not the devices (resolveAudience). */
   shortReads?: boolean;
 }): Promise<number> {
@@ -216,10 +218,10 @@ export async function notifySurveyNonResponders(opts: {
   for (const id of opts.answeredElsewhere || []) respondedIds.add(id);
 
   const candidateIds = await surveyAudienceIds(supabase, opts.audienceType, opts.audienceId, { orThrow: true });
-  const nonResponders = candidateIds.filter((id) => !respondedIds.has(id));
-  if (nonResponders.length === 0) return 0;
+  const people = reminderPeople(opts.who ?? 'unanswered', candidateIds, respondedIds);
+  if (people.length === 0) return 0;
 
-  const subs = await subscriptionsForAthletes(nonResponders, { orThrow: true });
+  const subs = await subscriptionsForAthletes(people, { orThrow: true });
   const push = (locale: NotificationLocale) => ({
     ...opts.copy(locale),
     url: `/dashboard/surveys/${opts.surveyId}`,
@@ -263,12 +265,13 @@ export async function surveyAudienceIds(supabase: Db, audienceType: string, audi
 }
 
 /** The reminders a poll was published with, as rows the minute cron sends (lib/survey-reminders). */
-export async function scheduleSurveyReminders(supabase: Db, survey: { id: string; question_he: string; audience_type: string; audience_id: string | null }, planned: PlannedReminder[], createdBy: string | null): Promise<number> {
+export async function scheduleSurveyReminders(supabase: Db, survey: { id: string; question_he: string; audience_type: string; audience_id: string | null }, planned: PlannedReminder[], createdBy: string | null, target: { who: ReminderWho; text: string | null } = { who: 'unanswered', text: null }): Promise<number> {
+  const body = target.text ?? (target.who === 'all' ? SURVEY_STILL_OPEN_BODY.he : SURVEY_REMIND_BODY.he);
   const rows = planned.filter((r) => !r.skip).map((r) => ({
-    kind: REMINDER_KIND,
+    kind: reminderKind(target.who),
     survey_id: survey.id,
     title_he: survey.question_he,
-    body_he: SURVEY_REMIND_BODY.he,
+    body_he: body,
     title_en: null,
     body_en: null,
     url: `/dashboard/surveys/${survey.id}`,
@@ -289,7 +292,7 @@ export async function scheduleSurveyReminders(supabase: Db, survey: { id: string
 /** A poll closed early (or reopened with another close): its reminders still to come are off. */
 export async function cancelSurveyReminders(supabase: Db, surveyId: string): Promise<void> {
   await supabase.from('scheduled_notifications').update({ status: 'cancelled', updated_at: new Date().toISOString() })
-    .eq('survey_id', surveyId).eq('kind', REMINDER_KIND).eq('status', 'scheduled');
+    .eq('survey_id', surveyId).in('kind', [...REMINDER_KINDS]).eq('status', 'scheduled');
 }
 
 /** Is migration 164 (surveys.anonymous) in this database? */

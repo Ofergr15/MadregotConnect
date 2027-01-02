@@ -22,7 +22,7 @@ vi.mock('@/lib/supabase/server', () => ({
       let window: [number, number] = [0, 999];
       const rows = async () => (world.many && table !== 'athletes' ? { data: all().slice(window[0], window[1] + 1), error: null } : answer());
       const q = {
-        select: () => q, eq: () => q, in: () => q, order: () => q, maybeSingle: () => answer(),
+        select: () => q, eq: () => q, in: () => q, or: () => q, order: () => q, maybeSingle: () => answer(),
         range: (from: number, to: number) => { window = [from, Math.min(to, from + 999)]; return q; },
         then: (ok: (v: unknown) => unknown, bad: (e: unknown) => unknown) => rows().then(ok, bad),
       };

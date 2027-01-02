@@ -122,6 +122,13 @@ export function accountNotActiveResponse(): Response {
  * self-service write to an athletes row carries this filter in the UPDATE itself (`.or(NOT_REMOVED)`):
  * an earlier read cannot see a removal that lands in between. `status` is nullable, and a bare
  * `neq` would skip a legacy null row.
+ *
+ * With a `.select(...)` after it, that select must name the filter's own columns: PostgREST runs an `.or()`
+ * also on the rows it hands back, and a column that is not among them fails the whole write with 42703. It
+ * closed the join link, and the saving of a new Garmin or Strava connection, from 2026-12-25 to 2027-01-01.
+ * And never an `.or()` on a column the same write changes: the row comes back as it is after the write, no longer matches,
+ * and the winner is told that it wrote nothing. There: plain conditions (`.is()`, `.lt()`, `.not('approved', 'is', true)`), which run once.
+ * Pinned by `src/__tests__/orFilterReadsBack.test.ts`.
  */
 export const NOT_REMOVED = 'status.is.null,status.neq.removed';
 

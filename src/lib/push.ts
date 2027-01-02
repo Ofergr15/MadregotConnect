@@ -33,7 +33,7 @@ import {
 } from '@/lib/notifications/locale';
 import { KUDOS_ACTION_LABEL, teammateActivityCopy } from '@/lib/notifications/copy';
 import { apnsConfig, buildApnsPayload, sendApns } from '@/lib/apns';
-import { duplicateInstalls, siblingGhosts, type SubDevice, type SubHealth } from '@/lib/push-ghosts';
+import { duplicateInstalls, siblingGhosts, websiteBesideIphoneApp, type SubDevice, type SubHealth } from '@/lib/push-ghosts';
 import { isDevSurface } from '@/lib/dev-api-allowlist';
 import { DRY_RUN_MARK, isDeadStatus, pushDryRunTransport } from '@/lib/push-dry-run';
 import { errorCode, noteSwallowed } from '@/lib/errors/swallowed';
@@ -787,6 +787,16 @@ export async function sendPushDetailed(
       // on the same phone are skipped, not deleted.
       const dupes = new Set(duplicateInstalls(health.filter((h) => !ghosts.includes(h.id))));
       if (dupes.size > 0) subs = subs.filter((s) => !dupes.has(s.id));
+      // …and one copy between the iPhone app and the website on the same iPhone.
+      const appIds = subs.filter((s) => s.apns_token).map((s) => s.id);
+      if (appIds.length > 0 && appIds.length < subs.length) {
+        const apps = await byParts(appIds, async (part) => {
+          const { data } = await supabase.from('athlete_devices').select('athlete_id, last_seen_at').in('id', part);
+          return (data || []) as Array<{ athlete_id: string; last_seen_at: string | null }>;
+        });
+        const beside = new Set(websiteBesideIphoneApp(health, apps));
+        if (beside.size > 0) subs = subs.filter((s) => s.apns_token || !beside.has(s.id));
+      }
     }
   } catch {
     // keep going with every endpoint

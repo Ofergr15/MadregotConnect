@@ -37,6 +37,9 @@ vi.mock('@/lib/email', () => ({ notifyLoginCode: vi.fn() }));
 vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: vi.fn(), deviceFromUa: () => 'test' }));
 vi.mock('@/lib/auth/synthetic-session', () => ({ createSyntheticSession: vi.fn() }));
 
+const session = vi.hoisted(() => ({ athleteId: 'a1' }));
+vi.mock('@/lib/auth-session', () => ({ requireSession: async () => ({ ok: true, user: session }) }));
+
 import { POST } from '@/app/api/auth/email-code/route';
 
 const post = (body: unknown) => POST(new Request('http://x/api/auth/email-code', {
@@ -65,6 +68,19 @@ describe("POST /api/auth/email-code action 'who'", () => {
     const body = await res.json();
     expect(body.firstName).toBe('Synthetic');
     expect(body.maskedEmail).toBe('m•••@example.com');
+  });
+
+  it('a signed-in browser also hears whether the link is its own, and nothing about whose it is otherwise', async () => {
+    const ask = async (id: string) => {
+      session.athleteId = id;
+      const res = await POST(new Request('http://x/api/auth/email-code', {
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer x' }, body: JSON.stringify({ action: 'who', token: TOKEN }),
+      }));
+      return res.json();
+    };
+    expect((await ask('a1')).mine).toBe(true);
+    expect((await ask('someone-else')).mine).toBe(false);
+    expect(await (await post({ action: 'who', token: TOKEN })).json()).not.toHaveProperty('mine');
   });
 
   it("action 'send' for a stranger answers the iOS send contract { ok: true }", async () => {

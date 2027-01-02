@@ -4,6 +4,8 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { requireContentLevel } from '@/lib/access/require-content';
 import { israelToday } from '@/lib/utils';
 import { israelDayOf } from '@/lib/content/hub';
+import { laterPolls } from '@/lib/week-setup/planned-polls';
+import { loadPlannedPolls } from '@/lib/week-setup/planned-polls-server';
 import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
@@ -20,10 +22,10 @@ export async function GET(request: Request) {
   const db = createServerClient();
   try {
     const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
-    const { data, error } = await db.from('surveys').select('id, question_he, options_he, created_at, closes_at, created_by')
+    const { data, error } = await db.from('surveys').select('id, question_he, options_he, created_at, closes_at, created_by, audience_type, audience_id')
       .gte('created_at', since).order('created_at', { ascending: false }).limit(20);
     if (error) throw error;
-    const rows = (data || []) as Array<{ id: string; question_he: string; options_he: string[]; created_at: string; closes_at: string | null; created_by: string | null }>;
+    const rows = (data || []) as Array<{ id: string; question_he: string; options_he: string[]; created_at: string; closes_at: string | null; created_by: string | null; audience_type?: string | null; audience_id?: string | null }>;
     const ids = rows.map((r) => r.id);
     const votes = new Map<string, number[]>();
     const delivered = new Map<string, number>();
@@ -50,14 +52,19 @@ export async function GET(request: Request) {
       for (const f of (feed || []) as Array<{ id: string; payload: { surveyId?: string } | null }>) if (f.payload?.surveyId) posts.set(f.payload.surveyId, f.id);
     }
     const now = Date.now();
+    // The polls that go up at a later time. Not read = null, never "none". An app that sees this field knows that a later time can be chosen.
+    const later = await loadPlannedPolls(db).then(laterPolls).catch((err: unknown) => { console.error('[admin/content/surveys] the later ones were not read:', errorCode(err)); return null; });
     return NextResponse.json({
       today: israelToday(),
+      later,
       surveys: rows.map((r) => {
         const v = votes.get(r.id) ?? [];
         return {
           id: r.id, question: r.question_he, createdAt: r.created_at,
           // Missing or malformed closes_at = no closing date: null, and still open.
-          closesOn: israelDayOf(r.closes_at),
+          closesOn: israelDayOf(r.closes_at), closesAt: r.closes_at ?? null,
+          // Who was asked, so that the app can say "12 of 25" beside an open poll.
+          audience: r.audience_type ?? 'all', audienceId: r.audience_id ?? null,
           open: !(Date.parse(r.closes_at ?? '') <= now),
           options: (r.options_he || []).map((o, i) => ({ option: o, count: v.filter((x) => x === i).length })),
           answers: voters.get(r.id)?.size ?? 0, delivered: delivered.get(r.id) ?? null, postId: posts.get(r.id) ?? null,

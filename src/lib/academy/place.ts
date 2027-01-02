@@ -39,6 +39,13 @@ export function staffPlaceOf(intake: unknown): StaffPlace | null {
   return p && typeof p === 'object' ? (p as StaffPlace) : null;
 }
 
+/** The level staff chose, or null: nobody chose, or the choice was cleared. */
+export function staffLevelOf(intake: unknown): number | null {
+  if (!staffPlaceOf(intake)?.group) return null;
+  const said = text((intake as Intake).group);
+  return [...GROUP_OF].find(([, option]) => option === said)?.[0] ?? null;
+}
+
 /** What is asked for: a missing key is left as it is, null clears. */
 export interface PlaceChange { track?: PlaceTrack | null; level?: number | null }
 
