@@ -837,6 +837,11 @@ own read get none of it, and a club runner's board carries nothing. Read only: n
 free-text note is not sent. Pinned by `src/__tests__/academyMonitoringRoles.test.ts`. Sleep and resting HR stay off the
 staff alerts for every role (`HEALTH_ALERTS_ON`, `lib/coach/alerts.ts`).
 
+Recorded exposure change, **2026-12-31** (owner's yes): `GET /api/coach/roster` answers `effortToday`, how hard each runner said
+today's run was (1 to 10, `lib/coach/effort-today.ts`), to **every staff member for every pack**, also where the pain is hidden from them
+(`painHidden`). Not the free text, not the pain, and no runner reads another's: the route is staff only. Absent = not read, null = no answer.
+Pinned by `src/__tests__/coachEffortToday.test.ts`.
+
 Recorded exposure change, **2026-12-22** (owner's yes, relayed by Patrick 22.12 22:40, #1385): these switches are on by
 default, for **staff only**, each still refused by its own role check on the server. Rows about people they may already open:
 `coach_compliance_grid`, `coach_workouts_table`, `coach_alerts` (no run in N days, workout not on the watch; never sleep or
@@ -844,6 +849,11 @@ resting HR), `coach_week_km` — scoped by `staffAthleteScope`: club staff (coac
 manager every academy member, an academy coach their **own** trainees.
 Screens in the app: `native_mgmt_v4_parity`, `native_mgmt_registrations`, `native_mgmt_onboarding_funnel`,
 `native_mgmt_numbers`, `native_mgmt_control_room`. A runner, a pack leader and a signed-out caller get none of them.
+
+Recorded staff read, **2026-12-31** (flag `native_pack_vs_plan`, **default off**, admin-only to switch): `GET /api/coach/pack-runs` gives
+staff one pack's runs of one day, each with the watch's steps and laps (pace per part), so the app can draw the whole pack against the
+workout. Scoped by `staffAthleteScope`; the same staff already read each of these runs on its own page. Ids only: no name, heart rate or
+notes. Members 403, switch off 404. Pinned by `src/__tests__/coachPackRuns.test.ts`.
 
 Recorded exposure change, **2026-12-12** (T122, flag `workout_library`, off; migration 406
 unapplied): a new staff-only route `GET /api/workouts/library` (requireStaff) lists every

@@ -1,3 +1,4 @@
+import type { WatchStepReport } from '@/lib/academy/watch-steps';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import type { EffortReport, Lap } from '@/lib/academy/segments';
 import type { VerdictActivityRow } from '@/lib/feed/plan-verdicts';
@@ -12,7 +13,7 @@ import type { ExecutionVerdict } from './verdict';
  * the academy's week. Only for the runs the switch covers (./score-rules.ts); each reader keeps its own answer for the rest, and
  * where the feed has none.
  */
-export interface GradedRun { verdict: ExecutionVerdict; planned: ParsedWorkout; lane: number; laneSource: string; efforts: EffortReport | null; laps: Lap[] }
+export interface GradedRun { verdict: ExecutionVerdict; planned: ParsedWorkout; lane: number; laneSource: string; efforts: EffortReport | null; laps: Lap[]; watched?: WatchStepReport | null; paceSec?: number; ownPlan?: boolean }
 
 /** Throws when anything could not be read (`Inside`), so a run never gets another score for it, and the next read tries again. No viewer is asked: each of them has already decided who may see. */
 export async function oneTruthOf(
