@@ -2040,6 +2040,9 @@ export const FEATURES = {
    *  the personal list (`inquiries_access`) gets nothing from it. On, a person on the list who does not approve requests can also call
    *  and write: one number, on a tap (api/admin/leads/contact). Off = the old screen, and that route is a 404. */
   native_inquiries_card: { label: 'פניות: השלבים, שיחה ו־WhatsApp מכל שורה, והכרטיס החדש', defaultEnabled: false },
+  /** What an applicant asked for and wrote in the form: on the row of the sign-ups, in their search and open on the card. The server
+   *  sends it only to whoever reads that form already (lib/admin/signup-answers.ts). Needs `native_inquiries_card`. Off = as before. */
+  native_mgmt_signup_answers: { label: 'הרשמות: מה ביקשו ומה מילאו בטופס, בשורה, בחיפוש ובכרטיס (אפליקציה)', defaultEnabled: false },
   /** Row 82: somebody who left the academy reads the old conversation with their coaches, and no longer writes in it
    *  (api/academy/threads/messages). Club scope: only the club row counts. */
   academy_left_read_only: { label: 'אקדמיה: מי שעזבו קוראים את השיחה הישנה ולא כותבים בה (כל המועדון)', defaultEnabled: false },
