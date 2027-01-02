@@ -15,10 +15,10 @@ const nextConfig = {
   // network), and skip the reload that would only repeat the open. Empty locally,
   // where both sides fall back to APP_VERSION.
   env: { NEXT_PUBLIC_BUILD_ID: (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 8) },
-  // CI only: the `typecheck` job already runs tsc over the same files plus the route types
-  // (`next typegen` + `npm run typecheck`), so the CI build skips Next's second, slower
-  // TypeScript pass (~2.5 min). Unset everywhere else: Vercel and local builds still type-check.
-  typescript: { ignoreBuildErrors: process.env.NEXT_BUILD_SKIP_TYPECHECK === '1' },
+  // CI and Vercel: the `typecheck` job of every pull request already runs tsc over the same files plus the route types (`next typegen` +
+  // `npm run typecheck`). Next's own second pass is where a build peaks, 9.8 GB against 5.7 GB without it where there is room, on a machine of 8,
+  // and it takes most of the time. So nothing goes to `production` before that job is green. A local build still type-checks.
+  typescript: { ignoreBuildErrors: process.env.NEXT_BUILD_SKIP_TYPECHECK === '1' || process.env.VERCEL === '1' },
   // Next 16.3 keeps Turbopack's work of one build for the next. Starting from production's own saved copy, two deployments of 2.1.2027 ran out of
   // the build machine's 8 GB, while the same commits built from nothing passed. Without it a build starts clean, every time, and peaks around 5 GB.
   experimental: { turbopackFileSystemCacheForBuild: false },
