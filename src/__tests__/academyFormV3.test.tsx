@@ -53,7 +53,7 @@ describe('the v3 form', () => {
   });
 
   it('has the logo, the step count and the pinned buttons', () => {
-    expect(form).toContain('src="/images/logo.png"');
+    expect(form).toContain('src="/images/madregot-club-logo.png"');
     expect(form).toContain('האקדמיה של מדרגות');
     expect(form).toContain("'לשלוח'");
     expect(form).toContain('חזרה');

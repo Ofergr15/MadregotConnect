@@ -19,7 +19,7 @@ vi.mock('@/lib/auth-session', () => ({
   authError: () => new Response(null, { status: 401 }),
 }));
 vi.mock('@/lib/email', () => ({
-  notifyUserApproved: async () => ({ ok: true }), notifyAdminUserApproved: async () => ({ ok: true }),
+  notifyUserApproved: async () => ({ ok: true }),
   notifyAcademyApproved: async () => ({ ok: true }), notifyRegistrationApproved: async () => ({ ok: true }),
 }));
 vi.mock('@/lib/maintenance-release', () => ({ releaseFromMaintenance: async () => ({ released: false, on: false }) }));

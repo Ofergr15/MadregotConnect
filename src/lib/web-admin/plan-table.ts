@@ -446,3 +446,12 @@ export function unreadCells(rows: PlanRow[]): { name: string; field: 'duration' 
     .filter((field) => field !== 'pace' || /\d:[6-9]\d/.test(r.pace))
     .map((field) => ({ name: r.name.trim(), field, text: r[field].trim() })));
 }
+
+/** A whole workout into the table, after what its day already has. It is kept as it came: the table's rows point at it in `original`. */
+export function withWorkout(rows: PlanRow[], original: ParsedWorkout[], w: ParsedWorkout): { rows: PlanRow[]; original: ParsedWorkout[] } {
+  const all = [...original, w];
+  const mine = workoutsToRows(all).filter((r) => r.src === original.length);
+  let at = rows.length;
+  while (at > 0 && rows[at - 1].day > w.dayOfWeek) at -= 1;
+  return { rows: [...rows.slice(0, at), ...mine, ...rows.slice(at)], original: all };
+}

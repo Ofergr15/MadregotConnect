@@ -280,6 +280,18 @@ export async function GET(request: Request) {
       : null;
     // Only of the members already in this answer; a coach hears it only where the online academy is on for them.
     const tracksRead = tracksFor(supabase, { athleteId: caller.athleteId, manager: isAcademyManager(caller) }, memberIds);
+    // What the end of the answer needs and no run decides: asked now, beside the runs, and not one after another once they are read.
+    const appleRead = isFeatureEnabled('academy_resend_apple', caller.athleteId, supabase).catch(() => false)
+      .then((on) => (on ? loadAppleAthleteIds(supabase, members.filter((a) => !a.garmin_auth).map((a) => a.id)) : null));
+    // The caller's own trainees, and everybody for whoever runs the academy: they may know what kind of break it is.
+    const awayFieldsRead = awayRead.then((r) => awayById(supabase, r ?? [], israelToday(), caller.athleteId, (id) => !covered.has(id), (id) => covered.has(id)));
+    const own = members.filter((a) => !covered.has(a.id)).map((a) => ({ id: a.id as string, coachIds: coachesOf(coachMap, a.id) }));
+    const aboutRead = Promise.all([reportsOpenBefore(supabase, covered), limitationsOnFile(supabase, covered),
+      Promise.all([awayRead, awayFieldsRead]).then(([r, away]) => injuryList(supabase, caller, own, r, away))]);
+    const settingsRead = loadAcademySettings();
+    const approvalRead = isManager ? messageApproval(false) : Promise.resolve({});
+    // An error is thrown where the answer is used; on a request that failed before that, it is nobody's.
+    for (const read of [appleRead, awayFieldsRead, aboutRead, settingsRead, approvalRead]) read.catch(() => {});
     // Activity aggregation. Paged because PostgREST caps a response at 1000
     // rows and all-time totals would silently undercount past that — the same
     // trap /api/academy/stats already guards.
@@ -376,12 +388,9 @@ export async function GET(request: Request) {
 
     const tracks = await tracksRead;
     const awayRows = await awayRead;
-    const appleIds = await isFeatureEnabled('academy_resend_apple', caller.athleteId, supabase).catch(() => false)
-      ? await loadAppleAthleteIds(supabase, members.filter((a) => !a.garmin_auth).map((a) => a.id)) : null;
-    // The caller's own trainees, and everybody for whoever runs the academy: they may know what kind of break it is.
-    const away = await awayById(supabase, awayRows ?? [], israelToday(), caller.athleteId, (id) => !covered.has(id), (id) => covered.has(id));
-    const own = members.filter((a) => !covered.has(a.id)).map((a) => ({ id: a.id as string, coachIds: coachesOf(coachMap, a.id) }));
-    const [openBefore, limited, injuries] = await Promise.all([reportsOpenBefore(supabase, covered), limitationsOnFile(supabase, covered), injuryList(supabase, caller, own, awayRows, away)]);
+    const appleIds = await appleRead;
+    const away = await awayFieldsRead;
+    const [openBefore, limited, injuries] = await aboutRead;
     // `no_run_alert_handled` (lib/coach/no-run-handled.ts). Off or not read = nobody, and every alert is as before.
     const noRun = await membersNoRun(supabase, caller.athleteId, memberIds.map((id) => { const at = lastAt.get(id); return { id, lastRun: at ? activityLocalDateStr(at) : null }; }), away, await handlingRead);
     const nowMs = israelDateAnchor().getTime();
@@ -488,7 +497,7 @@ export async function GET(request: Request) {
       groups: rollupGroups(trainees),
       coaches: rollupCoaches(trainees, coachRoster) as AcademyCoachSummary[],
       // Doc p.2: a pack takes up to 20 (settings packCapacity) — the rollup says which is over.
-      bands: rollupBands(trainees, allBands, (await loadAcademySettings()).packCapacity),
+      bands: rollupBands(trainees, allBands, (await settingsRead).packCapacity),
       team: rollupTeam(trainees),
       pending: {
         registrations: result.filter((m) => !m.approved).length,
@@ -504,7 +513,7 @@ export async function GET(request: Request) {
       // F-03 "בלי מאמן": the manager's read only, from the members already in this payload.
       ...(isManager ? { noCoachCount: noCoachCountOf(result, academyHasCoaches) } : {}),
       // Item 142: what is told to several trainees waits for an approval (POST …/members/bulk).
-      ...(isManager ? await messageApproval(false) : {}),
+      ...await approvalRead,
     });
   } catch (error: any) {
     console.error('Academy members error:', errorCode(error));

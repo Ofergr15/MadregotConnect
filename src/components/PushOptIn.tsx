@@ -134,18 +134,18 @@ export function PushOptIn({ title, description, inline = false }: { title?: stri
   if (inline) {
     return (
       <div className="flex items-center gap-3 py-2" dir="rtl">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-brand-600/10" aria-hidden>
-          <Bell className="h-5 w-5 text-brand-600" />
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#ECEAE3]" aria-hidden>
+          <Bell className="h-5 w-5 text-ink-900" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-bold text-ink-900">{title || t('title')}</span>
-          <span className="block text-[13.5px] leading-snug text-ink-400">{description || t('description')}</span>
+          <span className="block text-[13.5px] leading-snug text-[#55555B]">{description || t('description')}</span>
           {failed && <SaveFailed action />}
         </span>
         <button
           onClick={enable}
           disabled={busy}
-          className="shrink-0 rounded-full bg-brand-600 px-4 py-2 text-[14px] font-bold text-white active:opacity-90 disabled:opacity-50"
+          className="shrink-0 rounded-full bg-ink-900 px-4 py-2 text-[14px] font-bold text-white active:opacity-90 disabled:opacity-50"
         >
           {busy ? t('enabling') : t('enable')}
         </button>

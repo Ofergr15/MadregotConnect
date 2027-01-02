@@ -10,15 +10,14 @@ export const dynamic = 'force-dynamic';
 /**
  * POST /api/auth/claim-member/confirm  { token }
  *
- * The other end of the claim link (migration 098): the member clicked it in their
- * own inbox, so the address on their roster row has just been proven to be theirs,
- * and the Strava sign-in that asked can be folded into it.
+ * The other end of the claim link (migration 098): the owner pressed it in the mail only
+ * they get (since 2027-01-01), so they checked that the two accounts are one person.
  *
  * NO SESSION IS REQUIRED, and that is the design rather than an omission. The claim
  * is opened on whatever device the mail was read on — usually not the phone the PWA
  * is installed on — and demanding the shell's session there would defeat the one
  * flow that exists for people the app cannot recognise. The token is the
- * authorisation: single-use, half an hour, and it names both rows itself, so
+ * authorisation: single-use, a week, and it names both rows itself, so
  * nothing here depends on who is holding it beyond the fact that it arrived in the
  * right mailbox.
  *
@@ -69,7 +68,7 @@ export async function POST(request: Request) {
     if (!claim) return NextResponse.json({ error: 'expired' }, { status: 410 });
 
     // Re-read both rows at the moment of the merge rather than trusting what was
-    // written half an hour ago: the shell may already have been merged by the
+    // written when it was asked: the shell may already have been merged by the
     // approver from the queue, or by the member's own next Strava login.
     const { data: rows } = await admin
       .from('athletes')

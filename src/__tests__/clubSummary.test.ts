@@ -109,10 +109,15 @@ describe('club summary', () => {
     for (const x of [s, asked, notAsked]) {
       expect(x.painReports).not.toHaveProperty('historyAcademy');
       expect(x.painReports).not.toHaveProperty('areasAllWeeks');
+      expect(x.adherence).not.toHaveProperty('parts');
     }
     expect(historyAcademy).toEqual([0, 0, 0, 0, 0, 0, 1, 0, 1]);
     expect(historyAcademy).toHaveLength(staff.painReports.history.length);
     expect(areasAllWeeks).toEqual([{ area: 'knee', count: 2 }, { area: 'calf', count: 1 }]);
+    const mine = staff.adherence.parts?.find((p) => p.packId === P1);
+    expect(mine?.planned).toHaveLength(staff.adherence.weeks.length);
+    // a1 is in the academy, so only a2 is counted for the pack.
+    expect([mine?.done.at(-1), mine?.planned.at(-1)]).toEqual([0, 1]);
   });
 
   it('keys adherence on the Sunday plan week and km on the Monday activity week', async () => {

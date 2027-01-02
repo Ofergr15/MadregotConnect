@@ -4,7 +4,7 @@ import { TIMEOUT } from './helpers/failing-reads';
 /** cron/academy-report: a failed read gets one more try, then the mail is not sent and the answer says why. */
 
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
-vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ report: { recipients: [], day: 0 } }) }));
+vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ report: { on: true, recipients: [], day: 0 } }) }));
 type Answer = { ok: true } | { ok: false; status: string; code: string; reason: string };
 const send = vi.fn(async (_mail: { idempotencyKey?: string }): Promise<Answer> => ({ ok: true }));
 vi.mock('@/lib/email', () => ({ sendAcademyWeeklyReport: (m: { idempotencyKey?: string }) => send(m) }));

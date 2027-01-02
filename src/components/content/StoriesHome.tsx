@@ -51,7 +51,7 @@ export function StoriesHome({ live, today }: { live: LiveRow[]; today: string })
                 {r.logo
                   // The Madregot circle: its logo, as on the feed's row.
                   // eslint-disable-next-line @next/next/no-img-element
-                  ? <img src="/images/logo.png" alt="" className="h-7 w-7 rounded-full bg-white object-contain ring-2 ring-[#FF0069]" />
+                  ? <img src="/images/icon-192.png" alt="" className="h-7 w-7 rounded-full bg-white object-cover ring-2 ring-[#FF0069]" />
                   : <span aria-hidden className="w-7 text-center text-[18px]">{r.emoji}</span>}
                 <span className="min-w-0 flex-1">
                   <b dir="auto" className="block truncate text-[15px] font-semibold text-ink-900">{r.title}</b>

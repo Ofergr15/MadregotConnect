@@ -21,7 +21,7 @@ vi.mock('@/lib/api', async (orig) => ({
 }));
 vi.mock('@/lib/auth/bearer-headers', () => ({ bearerHeaders: async () => ({}), invalidateBearerToken: () => {} }));
 vi.mock('@/lib/auth/authed-fetch', () => ({ authedFetch: (u: string, i?: RequestInit) => fetch(i?.method ? `${i.method} ${u}` : u) }));
-vi.mock('@/lib/features/use-feature', () => ({ useFeatureState: () => h.features, useFeature: () => false }));
+vi.mock('@/lib/features/use-feature', () => ({ useFeatureKnown: () => false, useFeatureState: () => h.features, useFeature: () => false }));
 vi.mock('@/lib/supabase/client', () => ({ getSupabase: () => ({ auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) } }) }));
 vi.mock('@/lib/use-athlete-id', () => ({ useAthleteId: () => 'a1' }));
 vi.mock('@/components/trainee/FormCard', () => ({ FormCard: () => null }));

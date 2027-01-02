@@ -1,3 +1,4 @@
+import { mailPerson } from '@/lib/onboarding/mail-person';
 import { errorCode } from '@/lib/errors/swallowed';
 import { randomBytes } from 'crypto';
 import { rowsAtAddress } from '@/lib/db/exact-address';
@@ -64,7 +65,7 @@ async function tellLetBackIn(
     to = (data as { notify_email?: string | null } | null)?.notify_email ?? null;
   }
   if (to) {
-    const mail = await notifyUserApproved({ name: athlete.name || '', email: to, ...(realEmail ? {} : { via: 'strava' as const }), appLink: await approvedAppLink(db as never, athlete.id) });
+    const mail = await notifyUserApproved({ name: athlete.name || '', email: to, ...(realEmail ? {} : { via: 'strava' as const }), gender: (await mailPerson(db as never, athlete.id)).gender, appLink: await approvedAppLink(db as never, athlete.id) });
     out.emailed = mail.ok;
     out.emailReason = mail.ok ? null : 'failed';
   } else out.emailReason = 'no-address';
@@ -183,6 +184,7 @@ export async function syncApprovedJoiner(input: {
     const mail = await notifyRegistrationApproved({
       email, token, groupName, athleteId: athlete.id, signupRequestId: ids[0] ?? null,
       v2: ONBOARDING_V2_FOR_ALL || input.approverIsSuperUser,
+      ...(await mailPerson(db as never, athlete.id, ids[0])),
       app: await appApprovalMail(db as never, ids[0], athlete.id),
       appLink: await approvedAppLink(db as never, athlete.id),
     });

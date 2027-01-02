@@ -1,40 +1,50 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Smartphone } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useAppDownload } from '@/lib/install/app-download';
+import { apiHeaders } from '@/lib/api';
+import { downloadLink } from '@/lib/install/app-download';
+import { appOfferAway, putAppOfferAway } from '@/lib/install/app-offer';
 import { isIosDevice } from '@/lib/pwa';
+import { IphoneAppStep } from '@/components/setup/SetupGate';
 
-const HIDE_KEY = 'mc-iphone-app-strip-hidden-until';
-const DAY = 24 * 3600 * 1000;
+/** The offer stands on the two first screens only, never above a workout, a chat or a profile. */
+const SCREENS = ['/feed', '/dashboard'];
 
 /**
- * For a member who uses the website on an iPhone, in the browser or from the home screen: the real app
- * can be downloaded. Nothing while there is no link (lib/install/app-download). "×" hides it for a
- * week, a tap on the download for a month.
+ * For an approved member who uses the website on an iPhone and does not have the app yet: one card on the first screen,
+ * which opens the written steps (the same screen a new member gets). Who gets it is the server's answer
+ * (GET /api/setup?app=1). "×" and "ממשיכים בדפדפן" put it away for a week.
  */
 export function IphoneAppStrip() {
   const t = useTranslations('install');
-  const [show, setShow] = useState(false);
+  const pathname = usePathname();
+  const here = SCREENS.includes(pathname ?? '');
+  const [link, setLink] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
-    let until = 0;
-    try { until = Number(localStorage.getItem(HIDE_KEY) || 0); } catch { /* private mode */ }
-    setShow(isIosDevice() && until <= Date.now());
-  }, []);
-  const link = useAppDownload(show);
-  if (!show || !link) return null;
-  const hideFor = (days: number) => {
-    try { localStorage.setItem(HIDE_KEY, String(Date.now() + days * DAY)); } catch { /* ignore */ }
-  };
+    if (!here || !isIosDevice() || appOfferAway()) return;
+    let gone = false;
+    void (async () => {
+      const res = await fetch('/api/setup?app=1', { headers: await apiHeaders() });
+      const answer = res.ok ? ((await res.json()) as { link?: unknown }) : null;
+      if (!gone) setLink(downloadLink(answer?.link));
+    })().catch(() => { /* nothing is offered */ });
+    return () => { gone = true; };
+  }, [here]);
+  if (!here || !link) return null;
+  const away = () => { putAppOfferAway(); setOpen(false); setLink(null); };
+  if (open) return <IphoneAppStep link={link} onSkip={away} member />;
   return (
-    <div className="mx-auto mb-3 flex max-w-xl items-center gap-2 rounded-[20px] bg-card ps-4" data-testid="iphone-app-strip">
-      <Smartphone aria-hidden className="h-5 w-5 shrink-0 text-ink-700" />
-      <p className="min-w-0 flex-1 text-[15px] font-bold text-ink-700">{t('iphoneAppTitle')}</p>
-      <a href={link} onClick={() => hideFor(30)} className="flex min-h-[52px] items-center px-2 text-[15px] font-bold text-brand-600">
+    <div className="mx-auto mb-4 flex max-w-xl items-center gap-3 rounded-[20px] bg-card py-3 pe-1 ps-3.5" data-testid="iphone-app-strip">
+      {/* eslint-disable-next-line @next/next/no-img-element -- the app's own icon, as it sits on the phone */}
+      <img src="/images/icon-192.png" alt="" className="h-11 w-11 shrink-0 rounded-[11px]" />
+      <p className="min-w-0 flex-1 text-[16px] font-bold leading-snug text-ink-900">{t('iphoneAppTitle')}</p>
+      <button type="button" onClick={() => setOpen(true)} className="flex min-h-[44px] shrink-0 items-center rounded-[14px] bg-ink-900 px-4 text-[15px] font-bold text-white">
         {t('iphoneAppGet')}
-      </a>
-      <button type="button" onClick={() => { hideFor(7); setShow(false); }} aria-label={t('stripHide')} className="min-h-[52px] min-w-[44px] text-lg text-ink-500">×</button>
+      </button>
+      <button type="button" onClick={away} aria-label={t('stripHide')} className="min-h-[44px] w-10 shrink-0 text-xl text-ink-500">×</button>
     </div>
   );
 }

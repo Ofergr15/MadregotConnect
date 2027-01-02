@@ -39,7 +39,7 @@ import {
   protocolShape,
   type TestRow,
 } from './tests';
-import type { AcademyBand } from './bands';
+import { isOpenedPack, type AcademyBand } from './bands';
 
 /**
  * Riegel's exponent. `t2 = t1 * (d2 / d1) ^ 1.06`.
@@ -254,7 +254,8 @@ export function recommendBand(
   bands: readonly AcademyBand[],
 ): BandRecommendation {
   if (bands.length === 0) return { band: null, reason: 'no_bands', gapSec: null };
-  const withPace = bands.filter(b => typeof b.paceProfile?.thresholdPaceSec === 'number');
+  // A pack the staff opened is for whom they chose, with the paces of some level: never a test's recommendation.
+  const withPace = bands.filter(b => !isOpenedPack(b.bandNumber) && typeof b.paceProfile?.thresholdPaceSec === 'number');
   if (withPace.length === 0 || thresholdPaceSecValue === null) {
     return { band: null, reason: 'bands_have_no_paces', gapSec: null };
   }

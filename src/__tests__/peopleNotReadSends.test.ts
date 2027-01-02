@@ -131,4 +131,15 @@ describe('the every-minute scanner', () => {
     expect(sent).toEqual([['a2']]);
     expect(row().status).toBe('silent');
   });
+
+  it.each([['survey_reminder_answered', ['a1']], ['survey_reminder_all', ['a1', 'a2']]])('%s goes to its own people, once', async (kind, people) => {
+    Object.assign(row(), { kind, survey_id: 'p1' });
+    db.tables.surveys = [{ id: 'p1', closes_at: null }];
+    db.tables.survey_responses = [{ survey_id: 'p1', athlete_id: 'a1' }];
+    await scan();
+    expect(sent).toEqual([people]);
+    expect(row().status).toBe('silent');
+    await scan();
+    expect(sent).toHaveLength(1);
+  });
 });

@@ -6,7 +6,7 @@ import { APP_VERSION } from '@/lib/version';
 
 /**
  * A removed or disconnected member sent the public form. The screen must not tell them "you
- * already have an account"; what is true (closed, and how to write to staff) goes to their inbox.
+ * already have an account"; the owner is mailed, and nobody else (Ofer, 2027-01-01).
  *
  * Two a day for one address, over all server processes: each mail is a row in onboarding_events
  * (migration 139) under a keyed hash of the address, never the address. Written first and counted

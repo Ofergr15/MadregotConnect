@@ -217,7 +217,7 @@ describe('MoveInPanel', () => {
   });
   it('the invite tab, the twin warning and the sent screen, in both languages', async () => {
     for (const locale of ['he', 'en'] as const) {
-      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ url: 'https://x.y/f/1', emailed: true }), { status: 200 })));
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ url: 'https://x.y/f/1', emailed: false }), { status: 200 })));
       await moveIn(locale);
       await act(async () => { fireEvent.click(button(locale === 'he' ? 'עוד לא באפליקציה' : 'Not in the app yet')); });
       const [name, email] = Array.from(document.querySelectorAll('input'));
@@ -226,19 +226,19 @@ describe('MoveInPanel', () => {
         expect(text()).toContain('ההתחברות לאפליקציה היא עם המייל — בלי מייל אי אפשר להזמין.');
         expect(text()).toContain('כבר יש במועדון Noa Levi');
         expect(text()).toContain('אם זה אותו אדם, מעבירים אותו מהמועדון — הזמנה תפתח לו חשבון שני.');
-        expect(text()).toContain('לשלוח לNoa טופס פרטים');
+        expect(text()).toContain('להכין לNoa קישור לטופס');
       } else {
         expect(text()).toContain('The club already has Noa Levi');
-        expect(text()).toContain('Send Noa a details form');
+        expect(text()).toContain('Prepare a form link for Noa');
         expect(text() + attrs()).not.toMatch(HEBREW);
       }
-      await act(async () => { fireEvent.click(button(locale === 'he' ? 'לשלוח לNoa' : 'Send Noa')); });
+      await act(async () => { fireEvent.click(button(locale === 'he' ? 'להכין לNoa' : 'Prepare a form link for Noa')); });
       if (locale === 'he') {
-        expect(text()).toContain('טופס הפרטים של Noa נשלח');
-        expect(text()).toContain('📧 נשלח מייל ל־noa@x.y עם הקישור לטופס.');
+        expect(text()).toContain('הקישור של Noa מוכן');
+        expect(text()).toContain('מייל לא יוצא.');
         expect(text()).toContain('מופיע במשפך, בשלב ״טופס נשלח״, עד שימלא.');
       } else {
-        expect(text()).toContain("Noa's details form was sent");
+        expect(text()).toContain("Noa's link is ready");
         expect(text()).not.toMatch(HEBREW);
       }
       cleanup();
@@ -364,7 +364,7 @@ describe('AdminManage', () => {
     await mount('he', <AdminManage />);
     for (const s of ['ניהול', 'אזור המאמן', 'כבוי למאמנים · תצוגה מקדימה', 'אקדמיה', 'מתאמנים, מועמדים ולוח', 'דיווחים', '3 חדשים', 'גרסאות', 'חנות', 'אין הזמנה פתוחה',
       'חדר בקרה', 'בדיקות הרשמה', 'גם באפליקציה', 'תמונות', 'לרוץ ביחד', 'שיאי המועדון', 'הטבות', 'חיפוש', 'דיווח על תקלה']) expect(text()).toContain(s);
-    expect(attrs()).toContain('חיפוש כלי, הגדרה או רץ');
+    expect(attrs()).toContain('חיפוש נרשמים, כלים או הגדרות');
     await act(async () => { fireEvent.change(document.querySelector('input')!, { target: { value: 'ג׳לים' } }); });
     expect(text()).toContain('הזמנת פודיום');
     expect(text()).toContain('לחפש "ג׳לים" באנשים');

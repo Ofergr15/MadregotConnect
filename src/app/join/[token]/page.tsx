@@ -6,7 +6,7 @@ import { nameProblem } from '@/lib/names/latin';
 import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { CheckCircle2, Loader2, Shield, Watch, Smartphone, Calendar, Check,  Mail } from 'lucide-react';
+import { CheckCircle2, Loader2, Shield, Watch, Smartphone, Calendar, Check, Mail, User, Users } from 'lucide-react';
 import { InsetSection, InsetRow, Button } from '@/components/ui';
 import { cn, resolveGroup } from '@/lib/utils';
 import { InstallGuide, INSTALL_GUIDE_SEEN_KEY } from '@/components/install/InstallGuide';
@@ -15,6 +15,7 @@ import { useIsComputer } from '@/lib/install/use-computer';
 import { usePreviewOnboardingV2 } from '@/lib/install/v2';
 import { isIosDevice, isStandalone } from '@/lib/pwa';
 import { trackOnb } from '@/lib/onboarding/track';
+import { PACK_RANGES } from '@/lib/join/signup-flow';
 import { JOIN_TOKEN_KEY } from '@/lib/auth/sessionless';
 import { ACCOUNT_NOT_ACTIVE } from '@/lib/auth/account-inactive';
 import { mfaTapBody, nextResumeSessionId, resumeNeedsRestart } from '@/lib/garmin/mfa-client';
@@ -22,19 +23,11 @@ import { useGarminBusyText } from '@/lib/garmin/use-busy-text';
 import {
   JOURNEY, JourneyCard, JourneyHero, JourneyRow, JourneyScreen, JourneyTracker, NextCard, PrimaryButton, SecondaryButton,
 } from '@/components/onboarding/journey-ui';
+import { FOCUS, INPUT } from '@/components/join/door';
 
-// Local input primitive — see src/app/admin/login/page.tsx for why this is
-// duplicated locally instead of promoted to the shared ui/index.tsx.
+/** The sign-in's own field (components/join/door). */
 function Input({ className, ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <input
-      className={cn(
-        'w-full min-h-[44px] bg-page border border-ink-300 rounded-2xl px-4 py-3 text-base text-ink-700 placeholder-ink-400 focus:outline-none focus:ring-2 focus:ring-brand-600',
-        className
-      )}
-      {...rest}
-    />
-  );
+  return <input className={cn(INPUT, FOCUS, 'h-14 border-[#CFCDC6]', className)} {...rest} />;
 }
 
 /**
@@ -68,8 +61,11 @@ function groupNameHe(name: string, t: T): string {
 }
 
 /** "SUB 2:30" → "יעד מרתון תת 2:30"; empty when the group has no goal set. */
-function goalHe(goal: string | undefined, t: T): string {
-  const g = (goal || '').trim();
+/** The pack's marathon range, as on the sign-up page; its own goal when it has no range there. */
+function goalHe(pack: { name: string; marathonGoal?: string }, t: T): string {
+  const range = PACK_RANGES[resolveGroup(pack.name).index];
+  if (range) return t('goal', { goal: `\u2066${range}\u2069` });
+  const g = (pack.marathonGoal || '').trim();
   return g ? t('goal', { goal: g.replace(/^sub\s*/i, t('subPrefix') + ' ') }) : '';
 }
 
@@ -514,7 +510,7 @@ export default function JoinPage() {
           hero={<JourneyHero eyebrow={eyebrowText} title={t('installedTitle')} subtitle={t('installedSub')} />}
           actions={<SecondaryButton href={`/welcome?t=${encodeURIComponent(token)}`}>{t('savedBrowserCta')}</SecondaryButton>}
         >
-          <JourneyTracker done={3} />
+          <JourneyTracker done={2} />
           <NextCard label={t('nextUp')} title={t('installedNextTitle')}>{t('installedNextBody')}</NextCard>
           <SecondaryButton onClick={() => { setGuideDone(false); setGuideClosed(false); }}>{t('installedNotThere')}</SecondaryButton>
         </JourneyScreen>
@@ -537,7 +533,7 @@ export default function JoinPage() {
             <JourneyHero
               eyebrow={eyebrowText}
               title={skippedGarmin ? to('registrationComplete') : t('youreConnected')}
-              subtitle={skippedGarmin ? to('canConnectLater') : t('garminLinkedCoach')}
+              subtitle={skippedGarmin ? undefined : t('garminLinkedCoach')}
             />
           }
           actions={<PrimaryButton href={doneHref}>{skippedGarmin ? t('signInToApp') : existing || academy ? t('toAcademy') : t('viewProgram')}</PrimaryButton>}
@@ -547,9 +543,9 @@ export default function JoinPage() {
           {!skippedGarmin && (
             <>
               <InsetSection header={t('whatsNext')}>
-                <InsetRow icon={Calendar} iconBg="bg-brand-600" label={t('receiveWorkouts')} sublabel={t('receiveWorkoutsDesc')} />
-                <InsetRow icon={Smartphone} iconBg="bg-brand-600" label={t('syncPhone')} sublabel={t('syncPhoneDesc')} />
-                <InsetRow icon={Watch} iconBg="bg-brand-600" label={t('findOnWatch')} sublabel={t('findOnWatchDesc')} />
+                <InsetRow icon={Calendar} iconBg="bg-ink-900" label={t('receiveWorkouts')} sublabel={t('receiveWorkoutsDesc')} />
+                <InsetRow icon={Smartphone} iconBg="bg-ink-900" label={t('syncPhone')} sublabel={t('syncPhoneDesc')} />
+                <InsetRow icon={Watch} iconBg="bg-ink-900" label={t('findOnWatch')} sublabel={t('findOnWatchDesc')} />
               </InsetSection>
               <p className="text-center text-[13px]" style={{ color: JOURNEY.soft }}>{t('bluetoothNote')}</p>
             </>
@@ -616,8 +612,8 @@ export default function JoinPage() {
         {tracker}
         {downloadLine}
         <JourneyCard>
-          <JourneyRow icon="👤" title={<bdi>{name}</bdi>} sub={<bdi dir="ltr">{email}</bdi>} />
-          {selected && <JourneyRow icon="🏃" title={groupNameHe(selected.name, t)} sub={goalHe(selected.marathonGoal, t)} />}
+          <JourneyRow icon={<User className="h-5 w-5" />} title={<bdi>{name}</bdi>} sub={<bdi dir="ltr">{email}</bdi>} />
+          {selected && <JourneyRow icon={<Users className="h-5 w-5" />} title={groupNameHe(selected.name, t)} sub={goalHe(selected, t)} />}
         </JourneyCard>
         {errorBox(error)}
       </JourneyScreen>
@@ -677,7 +673,7 @@ export default function JoinPage() {
               <div className="flex flex-col gap-2">
                 {groups.map(g => {
                   const isSelected = selectedGroup === g.id;
-                  const goal = goalHe(g.marathonGoal, t);
+                  const goal = goalHe(g, t);
                   return (
                     <label
                       key={g.id}
@@ -734,76 +730,39 @@ export default function JoinPage() {
             connected one — only Garmin can RECEIVE the coach's pushed workouts,
             which Strava's read-only API cannot do. */}
         {onConnectStep && !showGarminForm && (
-          <div className="space-y-4 animate-fade-in">
-            {garminReady && (
-              <div className="bg-accent-600/10 border border-accent-600/30 rounded-2xl p-4 flex items-start gap-3">
-                <span className="bg-accent-600/20 w-9 h-9 rounded-full flex items-center justify-center shrink-0">
-                  <Watch className="h-4 w-4 text-accent-600" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-ink-700">{t('garminAlreadyConnected')}</p>
-                  <p className="text-13 text-ink-400 mt-1 leading-relaxed">{t('garminAlreadyConnectedDesc')}</p>
-                </div>
-                <CheckCircle2 className="h-5 w-5 text-accent-600 shrink-0" />
-              </div>
+          <div className="space-y-3 animate-fade-in">
+            {stravaReturn === 'code' && !error && (
+              <p role="status" data-testid="join-use-code" className="text-center text-[15px] font-semibold text-ink-900">
+                {t('stravaUseCode')}
+              </p>
             )}
+            {/* The mail code is the button, as on the sign-in; Strava is the second choice, for whoever has no mail with us. */}
+            <PrimaryButton onClick={signInWithCode} disabled={stravaLoading || step === 'connecting'} testId="join-email-code">
+              {t('signInWithCode')}
+            </PrimaryButton>
+            <p className="text-center text-[15px] leading-snug" style={{ color: JOURNEY.soft }}>{t('signInWithCodeHint')}</p>
 
-            <button
-              type="button"
-              onClick={handleStravaConnect}
-              disabled={stravaLoading || step === 'connecting'}
-              className="inline-flex min-h-14 w-full items-center justify-center gap-3 rounded-2xl bg-[#FC4C02] px-6 text-base font-bold text-white transition hover:bg-[#e34402] active:scale-[0.99] disabled:opacity-50"
-            >
+            <SecondaryButton outline onClick={handleStravaConnect} disabled={stravaLoading || step === 'connecting'} className="min-h-[56px] gap-2.5 text-[17px]">
               {stravaLoading ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
               ) : (
                 <>
-                  <StravaMark className="h-5 w-5" />
+                  <StravaMark className="h-5 w-5 text-[#FC4C02]" />
                   {t('connectWithStrava')}
                 </>
               )}
-            </button>
-            <p className="text-13 text-ink-400 leading-relaxed text-center">
-              {garminReady ? t('stravaWhyGarmin') : t('stravaWhy')}
-            </p>
+            </SecondaryButton>
             {/* Strava's authorize page offers SIGNUP to anyone who isn't already
                 signed in on this device, and a member who takes that door gets an
-                empty new account the app cannot tell apart from a real one. Warned
-                here because this is registration — the one moment when the person is
-                most likely not to be signed in to Strava yet. */}
-            <p className="text-13 text-ink-400 leading-relaxed text-center">
-              {t('stravaUseExistingAccount')}
-            </p>
+                empty new account the app cannot tell apart from a real one. */}
+            <p className="text-center text-[15px] leading-snug" style={{ color: JOURNEY.soft }}>{t('stravaUseExistingAccount')}</p>
 
-            {stravaReturn === 'code' && !error && (
-              <p role="status" data-testid="join-use-code" className="text-sm font-semibold text-ink-700 text-center">
-                {t('stravaUseCode')}
-              </p>
-            )}
+            {errorBox(displayError)}
 
-            <button
-              type="button"
-              onClick={signInWithCode}
-              disabled={stravaLoading || step === 'connecting'}
-              data-testid="join-email-code"
-              className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border-2 border-brand-600 bg-white px-6 text-base font-bold text-brand-600 transition active:scale-[0.99] disabled:opacity-50"
-            >
-              <Mail className="h-5 w-5" />
-              {t('signInWithCode')}
-            </button>
-            <p className="text-13 text-ink-400 leading-relaxed text-center">{t('signInWithCodeHint')}</p>
-
-            {displayError && (
-              <div className="bg-accent-red/10 border border-accent-red/30 rounded-lg p-3 text-accent-red-ink text-sm">
-                {displayError}
-              </div>
-            )}
-
-            <div className="pt-2 border-t border-page space-y-1">
-              {/* With the required setup on, Garmin is its own step inside the app
-                  (components/setup/SetupGate) — not asked here as well. */}
-              {!SETUP_GATE_FOR_ALL && <button
-                type="button"
+            {/* With the required setup on, Garmin is its own step inside the app
+                (components/setup/SetupGate) — not asked here as well. */}
+            {!SETUP_GATE_FOR_ALL && (
+              <SecondaryButton
                 onClick={() => {
                   // Same form either way; `reconnect` is the one that means
                   // "replace a credential that is already on the row".
@@ -813,47 +772,37 @@ export default function JoinPage() {
                   setStravaReturn(null);
                 }}
                 disabled={stravaLoading || step === 'connecting'}
-                className="w-full min-h-[44px] flex items-center justify-center gap-2 text-sm font-medium text-ink-500 hover:text-ink-700 transition-colors disabled:opacity-50"
               >
-                <Watch className="h-4 w-4" />
                 {garminReady ? t('connectDifferentGarmin') : t('haveGarmin')}
-              </button>}
-              <button
-                type="button"
+              </SecondaryButton>
+            )}
+            <div className="flex justify-between">
+              <SecondaryButton className="w-auto px-2" onClick={() => setStep('info')} disabled={stravaLoading || step === 'connecting'}>{tc('back')}</SecondaryButton>
+              <SecondaryButton
+                className="w-auto px-2"
                 // `false` when a watch is already on the row: the done screen
                 // must not tell them nothing is connected.
                 onClick={() => finishWithoutCredentials(!garminConnected)}
                 disabled={stravaLoading || step === 'connecting'}
-                className="w-full min-h-[44px] text-13 font-medium text-ink-400 hover:text-ink-700 transition-colors disabled:opacity-50"
               >
                 {step === 'connecting' ? tc('loading') : t('connectLater')}
-              </button>
+              </SecondaryButton>
             </div>
-
-            <Button
-              type="button"
-              variant="ghost"
-              className="w-full"
-              onClick={() => setStep('info')}
-              disabled={stravaLoading || step === 'connecting'}
-            >
-              {tc('back')}
-            </Button>
           </div>
         )}
 
         {/* Step 3: Garmin credentials (one-time special logic) */}
         {onConnectStep && showGarminForm && (
           <form onSubmit={handleGarminSubmit} className="space-y-4 animate-fade-in">
-            <div className="bg-page/50 rounded-lg p-3 flex items-start gap-2">
-              <Shield className="h-4 w-4 text-brand-600 mt-0.5 shrink-0" />
-              <p className="text-13 text-ink-400">
+            <div className="flex items-start gap-2 rounded-2xl bg-white p-3.5">
+              <Shield className="h-4 w-4 text-ink-900 mt-0.5 shrink-0" />
+              <p className="text-[15px] text-[#55555B]">
                 <span className="text-ink-700 font-medium">{to('oneTimeSetup')}</span> {to('garminHelper')}
               </p>
             </div>
 
             <div>
-              <label htmlFor="jt-garminEmail" className="block text-sm font-medium text-ink-500 mb-1">
+              <label htmlFor="jt-garminEmail" className="mb-2 block text-[17px] font-semibold text-ink-900">
                 {to('garminEmail')}
               </label>
               <Input id="jt-garminEmail"
@@ -868,7 +817,7 @@ export default function JoinPage() {
             </div>
 
             <div>
-              <label htmlFor="jt-garminPassword" className="block text-sm font-medium text-ink-500 mb-1">
+              <label htmlFor="jt-garminPassword" className="mb-2 block text-[17px] font-semibold text-ink-900">
                 {to('garminPassword')}
               </label>
               <PasswordInput as={Input} id="jt-garminPassword"
@@ -879,41 +828,31 @@ export default function JoinPage() {
                 placeholder={to('enterPassword')}
                 required
               />
-              <p className="text-13 text-ink-400 mt-1.5">
+              <p className="text-[15px] text-[#55555B] mt-1.5">
                 {t('tapEye')}
               </p>
             </div>
 
-            {displayError && (
-              <div className="bg-accent-red/10 border border-accent-red/30 rounded-lg p-3 text-accent-red-ink text-sm">
-                {displayError}
-              </div>
-            )}
+            {errorBox(displayError)}
 
-            <Button type="submit" variant="primary" size="lg" className="w-full" disabled={step === 'connecting'}>
+            <PrimaryButton type="submit" disabled={step === 'connecting'}>
               {step === 'connecting' ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="me-2 h-4 w-4 animate-spin" />
                   {to('connectingGarmin')}
                 </>
               ) : (
                 to('connectGarmin')
               )}
-            </Button>
+            </PrimaryButton>
 
-            <Button
-              type="button"
-              variant="ghost"
-              className="w-full"
+            <SecondaryButton
               onClick={backFromGarminForm}
             >
               {tc('back')}
-            </Button>
+            </SecondaryButton>
 
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full"
+            <SecondaryButton
               // `false` when a watch is already on the row: they backed out of
               // switching accounts, so the done screen must not tell them
               // nothing is connected.
@@ -921,22 +860,22 @@ export default function JoinPage() {
               disabled={step === 'connecting'}
             >
               {to('connectLater')}
-            </Button>
+            </SecondaryButton>
           </form>
         )}
 
         {/* Step 3b: MFA verification */}
         {step === 'mfa' && (
           <form onSubmit={handleMfaSubmit} className="space-y-4 animate-fade-in">
-            <div className="bg-band-3/10 border border-band-3/30 rounded-lg p-3 flex items-start gap-2">
-              <Shield className="h-4 w-4 text-band-3 mt-0.5 shrink-0" />
-              <p className="text-13 text-ink-500">
-                <span className="text-band-3-ink font-medium">{to('verificationRequired')}</span> {to('mfaHelper')}
+            <div className="flex items-start gap-2 rounded-2xl bg-white p-3.5">
+              <Shield className="h-4 w-4 text-ink-900 mt-0.5 shrink-0" />
+              <p className="text-[15px] text-[#55555B]">
+                <span className="text-ink-900 font-medium">{to('verificationRequired')}</span> {to('mfaHelper')}
               </p>
             </div>
 
             <div>
-              <label htmlFor="jt-verificationCode" className="block text-sm font-medium text-ink-500 mb-1">
+              <label htmlFor="jt-verificationCode" className="mb-2 block text-[17px] font-semibold text-ink-900">
                 {to('verificationCode')}
               </label>
               <Input id="jt-verificationCode"
@@ -945,25 +884,21 @@ export default function JoinPage() {
                 onChange={(e) => setMfaCode(e.target.value)}
                 placeholder={to('enterCode')}
                 maxLength={6}
-                className="border-band-3/50 focus:ring-band-3 text-center text-xl tracking-widest"
+                className="text-center text-xl tracking-widest"
                 required
                 autoFocus
               />
             </div>
 
-            {error && (
-              <div className="bg-accent-red/10 border border-accent-red/30 rounded-lg p-3 text-accent-red-ink text-sm">
-                {error}
-              </div>
-            )}
+            {errorBox(error)}
 
-            <Button type="submit" variant="primary" size="lg" className="w-full" disabled={!mfaCode || mfaCode.length < 6}>
+            <PrimaryButton type="submit" disabled={!mfaCode || mfaCode.length < 6}>
               {to('verifyConnect')}
-            </Button>
+            </PrimaryButton>
 
-            <Button type="button" variant="ghost" className="w-full" onClick={() => { setStep('garmin'); setMfaRequired(false); setMfaCode(''); setMfaResumeId(null); }}>
+            <SecondaryButton onClick={() => { setStep('garmin'); setMfaRequired(false); setMfaCode(''); setMfaResumeId(null); }}>
               {to('backToLogin')}
-            </Button>
+            </SecondaryButton>
           </form>
         )}
       </div>

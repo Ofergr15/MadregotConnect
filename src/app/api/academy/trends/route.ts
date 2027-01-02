@@ -10,12 +10,18 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { computeAcademyWeekAdherence } from '@/lib/academy/report';
 import { buildTrend, traineesByMonth, trendWeeks, type TrendWeek } from '@/lib/academy/trends';
+import { isOnlineTrainee, type AcademyTrack } from '@/lib/academy/online';
 import { isRosterTrainee } from '@/lib/academy/report';
 import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
 const MAX_WEEKS = 12;
+
+interface Trainee {
+  id: string; is_academy: boolean | null; approved: boolean | null; status: string | null;
+  academy_joined_on?: string | null; academy_track?: string | null;
+}
 
 /**
  * GET /api/academy/trends?weeks=12 — the academy home's chart: trainees, plan
@@ -28,7 +34,9 @@ const MAX_WEEKS = 12;
  * overview reads, once per week, all weeks in parallel.
  *
  * `counts=1` (ניהול › אקדמיה in the app) adds each week's `planned` and `completed`, and `months`: today's trainees by the end of
- * each of the last 6 months. Without it the answer is as it was.
+ * each of the last 6 months. Without it the answer is as it was. Also `tracks`: the same weeks and months for `frontal` (TEAMS) and
+ * for `online` apart, and the ids in `online`. A person is in the track they are in today, in every week; nobody chose = `frontal`.
+ * No `tracks` = the track could not be read, which is not "nobody online".
  *
  * `week=plan`: the km are the plan week's own Sunday to Saturday.
  */
@@ -43,27 +51,31 @@ export async function GET(request: Request) {
     const weeks = trendWeeks(planWeekStartOf(), count);
 
     const supabase = createServerClient();
-    const athRes = await supabase
-      .from('athletes')
-      .select('id, is_academy, approved, status, academy_joined_on')
-      .eq('coach_id', COACH_ID);
+    const COLS = 'id, is_academy, approved, status, academy_joined_on';
+    const read = (cols: string) => supabase.from('athletes').select(cols).eq('coach_id', COACH_ID);
+    // The track's column is migration 411: without it the answer has no `tracks`, and everything else stands.
+    const withTrack = counts ? await read(`${COLS}, academy_track`) : null;
+    const tracked = !!withTrack && !withTrack.error;
+    const athRes = withTrack && !(withTrack.error && isMissingColumn(withTrack.error)) ? withTrack : await read(COLS);
     if (athRes.error && !isMissingColumn(athRes.error)) throw athRes.error;
-    const members = (athRes.error ? [] : athRes.data || [])
-      .filter((a: any) => isRosterTrainee(a) && (!visible || visible.has(a.id)));
-    const ids = members.map((a: any) => a.id as string);
+    const members = ((athRes.error ? [] : athRes.data || []) as unknown as Trainee[])
+      .filter((a) => isRosterTrainee(a) && (!visible || visible.has(a.id)));
+    const ids = members.map((a) => a.id);
+    const online = new Set(tracked ? members.filter((a) => isOnlineTrainee(a)).map((a) => a.id) : []);
+    const trackOfId = (id: string): AcademyTrack => (online.has(id) ? 'online' : 'frontal');
 
     // The activity weeks the chart spans, and which plan week each belongs to.
     const planOfActivityWeek = new Map(weeks.map((w) => [choice.plan ? w : activityWeekOfPlanWeek(w), w]));
     const from = [...planOfActivityWeek.keys()].sort()[0];
 
     const runsRead = (async () => {
-      const out: Array<{ weekStart: string; meters: number }> = [];
+      const out: Array<{ weekStart: string; meters: number; track: AcademyTrack }> = [];
       if (!ids.length) return out;
       // Ordered by id: without a total order each page may come back in a different
       // order, so a walk past 1000 rows counted some runs twice and others never.
-      const rows = await fetchAllRows<{ distance: number | null; start_time: string | null; activity_type?: string | null }>((f, t) => supabase
+      const rows = await fetchAllRows<{ athlete_id: string; distance: number | null; start_time: string | null; activity_type?: string | null }>((f, t) => supabase
         .from('athlete_activities')
-        .select('distance, start_time, activity_type')
+        .select('athlete_id, distance, start_time, activity_type')
         .in('athlete_id', ids)
         .gte('start_time', `${from}T00:00:00`)
         .order('id')
@@ -71,7 +83,7 @@ export async function GET(request: Request) {
       for (const r of rows) {
         if (!isRunActivityType(r.activity_type)) continue;   // runs only (#82)
         const plan = r.start_time ? planOfActivityWeek.get(activityWeekStart(r.start_time, choice.startDay)) : undefined;
-        if (plan) out.push({ weekStart: plan, meters: Number(r.distance) || 0 });
+        if (plan) out.push({ weekStart: plan, meters: Number(r.distance) || 0, track: trackOfId(r.athlete_id) });
       }
       return out;
     })();
@@ -83,16 +95,21 @@ export async function GET(request: Request) {
       });
       if (!report) return [weekStart, null] as const;
       let planned = 0, completed = 0;
+      const by = { frontal: { planned: 0, completed: 0 }, online: { planned: 0, completed: 0 } };
       for (const a of report.athletes) {
         if (visible && !visible.has(a.athleteId)) continue;
-        planned += (a.week.all ?? a.week).plannedCount ?? 0;
-        completed += (a.week.all ?? a.week).completedCount ?? 0;
+        const week = a.week.all ?? a.week;
+        planned += week.plannedCount ?? 0;
+        completed += week.completedCount ?? 0;
+        const mine = by[trackOfId(a.athleteId)];
+        mine.planned += week.plannedCount ?? 0;
+        mine.completed += week.completedCount ?? 0;
       }
-      return [weekStart, { planned, completed }] as const;
+      return [weekStart, { planned, completed, by }] as const;
     }));
 
     const [runs, adherence] = await Promise.all([runsRead, adherenceRead]);
-    const joined = members.map((a: any) => ({ joinedOn: a.academy_joined_on ?? null }));
+    const joined = members.map((a) => ({ joinedOn: a.academy_joined_on ?? null, track: trackOfId(a.id) }));
     const series: TrendWeek[] = buildTrend({
       weeks,
       members: joined,
@@ -100,7 +117,15 @@ export async function GET(request: Request) {
       adherence: new Map(adherence),
       counts,
     });
-    return NextResponse.json({ weeks: series, ...(counts ? { months: traineesByMonth(israelToday(), joined) } : {}), scope: visible ? 'coach' : 'academy', ...choice.echo });
+    const trackOnly = (t: AcademyTrack) => {
+      const mine = joined.filter((m) => m.track === t);
+      return {
+        weeks: buildTrend({ weeks, members: mine, runs: runs.filter((r) => r.track === t), adherence: new Map(adherence.map(([w, a]) => [w, a && a.by[t]])), counts }),
+        months: traineesByMonth(israelToday(), mine),
+      };
+    };
+    const tracks = tracked ? { frontal: trackOnly('frontal'), online: trackOnly('online'), onlineIds: [...online] } : null;
+    return NextResponse.json({ weeks: series, ...(tracks ? { tracks } : {}), ...(counts ? { months: traineesByMonth(israelToday(), joined) } : {}), scope: visible ? 'coach' : 'academy', ...choice.echo });
   } catch (error) {
     console.error('Academy trends error:', errorCode(error));
     return NextResponse.json({ error: 'Failed to load the trends' }, { status: 500 });

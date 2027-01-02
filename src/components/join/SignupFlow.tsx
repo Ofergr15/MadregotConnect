@@ -12,26 +12,32 @@ import { HEARD_FROM } from '@/lib/join/intake';
 import { clock, packGoal, type Distance } from '@/lib/join/pace';
 import { clearDraft, readDraft, saveDraft, withoutMedical } from '@/lib/form-draft';
 import { useStepHistory } from '@/lib/use-step-history';
+import { helpWhatsAppHref } from '@/lib/help-whatsapp';
 import { numberOnly } from '@/lib/academy/intake';
+import { getSupabase } from '@/lib/supabase/client';
+import { signOutEverywhere } from '@/lib/auth/sign-out';
 import { trackOnb } from '@/lib/onboarding/track';
 import { DOOR_GRID, DoorSide, FOCUS, INPUT, PRIMARY, WhoWeAre } from './door';
+import { AlreadyIn } from '@/components/auth/AccountChoice';
+import { EntryGuide, NextSteps, useGuide, wayOf } from './AfterSignup';
 import { TrackIcon } from './TrackIcon';
 import {
   EMPTY, HEALTH_STORED, PACK_RANGES, TRACK_NAME, academyBody, ageNow, clubBody, isAcademy, isMinor, problemsIn, stepsOf, u21Body,
-  type Answers, type FlowStep, type Problems, type Track,
+  SIGNED_IN_AS_KEY, type Answers, type FlowStep, type Known, type Problems, type Track,
 } from '@/lib/join/signup-flow';
 
 /**
  * The website's sign-up in the 31.12 design (switch `web_signup_v3`): the club, the two academies and U21 on one page. It draws and sends;
  * the rules are lib/join/signup-flow.ts, and the three routes it sends to are the ones the older forms use. A personal academy invitation
- * (/academy-register?i=…) still opens the academy's own form.
+ * (/academy-register?i=…, AcademySwitch) opens it too: with the two academy tracks only, and what the card knows filled in.
  *
  * `ph-no-capture`: health answers and the details of minors are typed here.
  */
-const DRAFT = 'signup-flow-draft';
 interface Draft { track: Track | null; a: Partial<Answers>; noMarathon: boolean }
 interface Pack { id: string; name: string; index: number; marathonGoal?: string | null }
-type End = 'new' | 'pending' | 'member' | 'u21';
+type End = 'new' | 'pending' | 'member' | 'u21' | 'accepted' | 'addressKept';
+export interface Invite { token: string; known: Known }
+const SIGN_IN_ENDS: End[] = ['member', 'accepted', 'addressKept'];
 type Failure = 'tooMany' | 'closed' | 'failed';
 
 const STRIPE = ['#16A34A', '#E3A008', '#FF5315'];
@@ -44,8 +50,19 @@ const TIME = 'w-full bg-transparent text-center text-[40px] font-extrabold leadi
 const startOf = (track: Track | null): Answers => (isAcademy(track) ? { ...EMPTY, dist: 'half' } : EMPTY);
 const pick = (on: boolean) => cn('rounded-[20px] border-2 bg-white font-bold text-ink-900', FOCUS, on ? 'border-[#1D1E26]' : 'border-transparent');
 
-export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; u21: boolean }) {
+interface Props {
+  initialTrack: Track | null;
+  u21: boolean;
+  src?: string;
+  invite?: Invite;
+  /** They came from a sign-in that found no account. */
+  noAccount?: boolean;
+}
+
+export function SignupFlow({ initialTrack, u21, src = 'join', invite, noAccount = false }: Props) {
   const t = useTranslations('signupFlow');
+  // One draft for each invitation: what one person typed never goes into another's link.
+  const DRAFT = invite ? `signup-flow-draft:${invite.token}` : 'signup-flow-draft';
   const locale = useLocale();
   const asked = initialTrack === 'u21' && !u21 ? null : initialTrack;
   const first: FlowStep = asked === 'u21' ? 'contact' : asked ? 'details' : 'track';
@@ -61,6 +78,9 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
   const [typoIn, setTypoIn] = useState('');
   const [busy, setBusy] = useState(false);
   const [end, setEnd] = useState<End | null>(null);
+  const guide = useGuide();
+  /** Somebody is signed in on this device: their name, maybe empty. null = nobody, or they chose to fill the form. */
+  const [member, setMember] = useState<string | null>(null);
   const sending = useRef(false);
   const title = useRef<HTMLHeadingElement>(null);
   const today = israelToday();
@@ -80,8 +100,8 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
   useEffect(() => {
     readPacks();
     trackOnb('register_view', { once: true, meta: { v3: true } });
-    fetch('/api/academy/registration', { cache: 'no-store' }).then((r) => r.json()).then((d) => setAcademyOpen(d?.canRegister !== false)).catch(() => {});
-  }, [readPacks]);
+    fetch(`/api/academy/registration${invite?.token ? `?invite=${invite.token}` : ''}`, { cache: 'no-store' }).then((r) => r.json()).then((d) => setAcademyOpen(d?.canRegister !== false)).catch(() => {});
+  }, [readPacks, invite?.token]);
 
   const shown = useRef(false);
   const { go, resume, openedNew, finish } = useStepHistory<FlowStep>(first, (s) => {
@@ -103,6 +123,15 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
       const at = resume();
       if (at && stepsOf(d.track, d.noMarathon).includes(at)) setStep(at);
     }
+    // A member here already: on Android the installed site opens every link of ours, the sign-up's too. Said before the form, not after it.
+    else if (!invite && !noAccount && localStorage.getItem('athlete_id')) {
+      void getSupabase().auth.getSession().then(({ data }) => { if (data.session) setMember(localStorage.getItem('athlete_name') || ''); }).catch(() => {});
+    }
+    const signedIn = noAccount ? readDraft<Known>(SIGNED_IN_AS_KEY) : null;
+    // That sign-in opened no account, so it is not left open behind the form. Only what /auth/resolve left says there was one.
+    if (signedIn) void signOutEverywhere().catch(() => {});
+    const known = invite?.known ?? signedIn;
+    if (known) setA((was) => ({ ...was, first: was.first || known.first || '', last: was.last || known.last || '', email: was.email || known.email || '', phone: was.phone || known.phone || '' }));
     setDraftRead(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens
   }, []);
@@ -110,9 +139,9 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
     if (!draftRead || end || track === 'u21') return;
     const { history: _h, health: _x, healthMore: _m, parentPhone: _p, ...kept } = withoutMedical(a as unknown as Record<string, unknown>);
     saveDraft(DRAFT, { track, a: kept, noMarathon }, [a.first, a.last, a.email, a.phone, a.heard, a.time]);
-  }, [draftRead, end, track, a, noMarathon]);
+  }, [draftRead, end, track, a, noMarathon, DRAFT]);
 
-  const steps = stepsOf(track, noMarathon);
+  const steps = stepsOf(track ?? (invite ? 'teams' : null), noMarathon);
   const at = steps.indexOf(step);
   const academy = isAcademy(track);
   const minor = !academy && isMinor(ageNow(a, today));
@@ -146,16 +175,17 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
     try {
       const [url, body] = to === 'club' ? ['/api/public/signup', clubBody(a, today)]
         : to === 'u21' ? ['/api/u21/contact', u21Body(a, today)]
-          : ['/api/academy/register', academyBody(to, a)];
+          : ['/api/academy/register', academyBody(to, a, { src, inviteToken: invite?.token })];
       const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const data = await res.json().catch(() => null) as { state?: string; code?: string; error?: string } | null;
+      const data = await res.json().catch(() => null) as { state?: string; code?: string; error?: string; alreadyIn?: boolean; addressKept?: boolean } | null;
       if (!res.ok || !data) {
         if (data?.error === 'invalid-email') { go('details'); setA((was) => ({ ...was, email: '' })); setTried(true); return; }
         setFailure(res.status === 429 ? 'tooMany' : (to !== 'club' && res.status === 403) || data?.code === 'feature_off' ? 'closed' : 'failed');
         return;
       }
-      clearDraft(DRAFT);
-      setEnd(to === 'u21' ? 'u21' : to === 'club' && (data.state === 'member' || data.state === 'pending') ? data.state : 'new');
+      clearDraft(DRAFT, SIGNED_IN_AS_KEY);
+      // Said only to the holder of the card's own link, whose form was sent after staff accepted them.
+      setEnd(data.addressKept ? 'addressKept' : data.alreadyIn ? 'accepted' : to === 'u21' ? 'u21' : to === 'club' && (data.state === 'member' || data.state === 'pending') ? data.state : 'new');
       finish();
       window.scrollTo(0, 0);
     } catch {
@@ -163,7 +193,7 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
     } finally { sending.current = false; setBusy(false); }
   };
 
-  const h1 = (words: string) => <h1 ref={title} tabIndex={-1} className="mx-6 mt-6 text-[30px] font-bold leading-[1.15] tracking-tight text-ink-900 focus:outline-none">{words}</h1>;
+  const h1 = (words: string, more?: string) => <h1 ref={title} tabIndex={-1} className={cn('mx-6 mt-6 text-[30px] font-bold leading-[1.15] tracking-tight text-ink-900 focus:outline-none', more)}>{words}</h1>;
   const under = (k: keyof Problems) => wrong(k) && <p id={`su-${k}-wrong`} className="mt-2 text-[15px] font-semibold" style={{ color: RED }}>{wrong(k)}</p>;
   const edge = (k: keyof Problems) => ({ borderColor: problems[k] ? RED : LINE });
 
@@ -234,13 +264,14 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
   const draw: Record<FlowStep, () => React.ReactNode> = {
     track: () => (
       <>
-        {h1(t('title'))}
-        <div className={cn(CARD, 'mx-4 mt-4 overflow-hidden')}>
-          {(['club', 'teams', 'online', ...(u21 ? ['u21' as const] : [])] as Track[]).map((k, i) => {
+        {/* Every track is seen without scrolling, on a small phone with the browser's bars too: nothing goes above this list. */}
+        {h1(t('title'), 'short:mt-3 short:text-[26px]')}
+        <div className={cn(CARD, 'mx-4 mt-4 overflow-hidden short:mt-2.5')}>
+          {((invite ? ['teams', 'online'] : ['club', 'teams', 'online', ...(u21 ? ['u21' as const] : [])]) as Track[]).map((k, i) => {
             const shut = isAcademy(k) && !academyOpen;
             return (
               <button key={k} type="button" disabled={shut} onClick={() => choose(k)}
-                className={cn('flex min-h-[84px] w-full items-center gap-4 px-[18px] py-2.5 text-start transition-colors enabled:hover:bg-[#FAF9F6] enabled:active:bg-[#F1EFE9]', FOCUS, 'focus-visible:!-outline-offset-4', i > 0 && 'border-t border-[#E9E7E1]')}>
+                className={cn('flex min-h-[84px] w-full items-center gap-4 px-[18px] py-2.5 text-start short:min-h-[66px] short:py-1.5 transition-colors enabled:hover:bg-[#FAF9F6] enabled:active:bg-[#F1EFE9]', FOCUS, 'focus-visible:!-outline-offset-4', i > 0 && 'border-t border-[#E9E7E1]')}>
                 <TrackIcon track={k} />
                 <span className="min-w-0 flex-1">
                   <bdi dir="ltr" className="block text-[17px] font-bold leading-tight text-ink-900 rtl:text-right">{TRACK_NAME[k]}</bdi>
@@ -251,6 +282,7 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
             );
           })}
         </div>
+        {noAccount && <p role="status" className="mx-6 mt-4 text-base leading-snug text-[#55555B]">{t('noAccount')}</p>}
       </>
     ),
     details: () => (
@@ -397,7 +429,9 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
   const message = failure ? t(`failure.${failure}`) : list.length > 2 ? t('missingMany', { n: list.length }) : list.map((k) => t(`problem.${k}`)).join(' · ');
   const last = at === steps.length - 1;
   const signIn = '/?signin=1';
+  const help = helpWhatsAppHref(t('addressAsk'));
 
+  if (member !== null) return <AlreadyIn name={member} onStay={() => window.location.assign('/feed')} onForm={() => setMember(null)} />;
   return (
     <div className={cn('ph-no-capture min-h-viewport bg-[#F6F5F1] font-normal text-ink-900', DOOR_GRID)} data-signup data-testid="signup-flow">
       <div className="mx-auto flex min-h-viewport w-full max-w-[520px] flex-col">
@@ -408,13 +442,14 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
         {/* A form, so Enter and the phone's "go" key move on. */}
         <form noValidate onSubmit={(e) => { e.preventDefault(); if (!end && step !== 'track') next(); }}
           className="relative -mt-6 flex flex-1 flex-col rounded-t-[28px] bg-[#F6F5F1] lg:mt-0 lg:rounded-none lg:pt-4">
-          {!end && <Image src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="mx-6 mb-2 hidden h-11 w-auto self-start lg:block" />}
+          {!end && <Image src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="mx-auto mb-2 hidden h-11 w-auto lg:block" />}
           {!end && <div className="hidden px-2.5 lg:block"><Back at={at} steps={steps} go={go} words={t('back')} /></div>}
-          {end ? (
-            <div className="px-6 pt-[26px]">
-              <Image src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="h-11 w-auto" />
+          {end && guide.open ? <EntryGuide way={wayOf(ageNow(a, today))} onBack={guide.hide} /> : end ? (
+            <div className="px-6 pt-[26px] text-center">
+              <Image src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="mx-auto h-11 w-auto" />
               <h1 ref={title} tabIndex={-1} className="mt-[18px] text-[30px] font-bold leading-[1.15] tracking-tight focus:outline-none">{t(`end.${end}.title`)}</h1>
-              <p role="status" className="mt-2 text-[17px] leading-relaxed text-[#55555B]">{t(`end.${end}.line`)}{end !== 'u21' && <><br /><bdi dir="ltr">{a.email.trim().toLowerCase()}</bdi></>}</p>
+              <p role="status" className="mt-2 text-[17px] leading-relaxed text-[#55555B]">{t(`end.${end}.line`)}{end !== 'u21' && end !== 'addressKept' && <><br /><bdi dir="ltr">{a.email.trim().toLowerCase()}</bdi></>}</p>
+              {(end === 'new' || end === 'pending') && <NextSteps way={wayOf(ageNow(a, today))} onGuide={guide.show} />}
             </div>
           ) : (
             <>
@@ -429,12 +464,13 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
                 ))}
               </ol>
               {/* On a phone, on the screen they landed on. A computer has it beside the form, on every step. */}
-              {step === first && <WhoWeAre className="mx-6 mt-5 lg:hidden" />}
+              {step === first && step !== 'track' && <WhoWeAre className="mx-6 mt-5 lg:hidden" />}
               {draw[step]()}
+              {step === 'track' && <WhoWeAre className="mx-6 mt-5 lg:hidden" />}
             </>
           )}
           <div className="h-5 flex-1" />
-          <div className="sticky bottom-0 z-10 bg-[#F6F5F1] px-6 pb-[max(14px,env(safe-area-inset-bottom))] pt-3">
+          <div hidden={!!end && guide.open} className="sticky bottom-0 z-10 bg-[#F6F5F1] px-6 pb-[max(14px,env(safe-area-inset-bottom))] pt-3">
             {typo && !end && (
               <div role="alert" className="mb-2.5 rounded-xl bg-[#FFF4DC] px-3.5 py-3 text-center">
                 <p className="text-base font-semibold">{t.rich('typoAsk', { email: typo, ltr: (c) => <bdi dir="ltr" className="font-bold">{c}</bdi> })}</p>
@@ -446,8 +482,9 @@ export function SignupFlow({ initialTrack, u21 }: { initialTrack: Track | null; 
             )}
             {message && !end && <p role="alert" className="mb-2.5 rounded-xl bg-[#FBE9E7] px-3.5 py-2.5 text-base font-semibold leading-snug text-[#A12A1B]">{message}</p>}
             {!end && step !== 'track' && !typo && <button type="submit" disabled={busy} className={PRIMARY}>{busy ? t('sending') : !last ? t('next') : track === 'u21' ? t('sendDetails') : t('send')}</button>}
-            {end === 'member' && <Link href={signIn} className={PRIMARY}>{t('signIn')}</Link>}
-            {end !== 'member' && end !== 'u21' && <Link href={signIn} className={cn('mx-auto mt-1 flex min-h-[44px] w-fit items-center px-3 text-base text-[#55555B] underline', FOCUS)}>{t('memberAsk')}</Link>}
+            {end && SIGN_IN_ENDS.includes(end) && <Link href={signIn} className={PRIMARY}>{t('signIn')}</Link>}
+            {end === 'addressKept' && help && <a href={help} target="_blank" rel="noopener noreferrer" className={cn('mx-auto mt-1 flex min-h-[44px] w-fit items-center px-3 text-base text-[#55555B] underline', FOCUS)}>{t('writeUs')}</a>}
+            {!(end && SIGN_IN_ENDS.includes(end)) && end !== 'u21' && <Link href={signIn} className={cn('mx-auto mt-1 flex min-h-[44px] w-fit items-center px-3 text-base text-[#55555B] underline', FOCUS)}>{t('memberAsk')}</Link>}
           </div>
         </form>
       </div>
