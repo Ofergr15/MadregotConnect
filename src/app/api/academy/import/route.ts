@@ -1,9 +1,10 @@
+import { FORM_MAIL_OFF } from '@/lib/academy/form-mail-off';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireAcademyManager } from '@/lib/academy/pairing-server';
 import { cleanRows } from '@/lib/academy/sheet-import';
 import {
-  commitImport, inviteImported, loadCoachesAndBands, loadImportBoard, previewImport, remindStuck, setCardEmail,
+  commitImport, inviteImported, loadCoachesAndBands, loadImportBoard, previewImport, setCardEmail,
 } from '@/lib/academy/sheet-import-server';
 import { errorCode } from '@/lib/errors/swallowed';
 
@@ -16,7 +17,7 @@ export const dynamic = 'force-dynamic';
  *   POST { action: 'preview', rows }       who each row already is — nothing written
  *   POST { action: 'commit', rows, coachMap, links, skip }   one card per row, NOT invited, nothing sent
  *   POST { action: 'invite', cardIds }     the move-in invitation for each chosen card
- *   POST { action: 'remind' }              the details form again, for the stuck (48h+)
+ *   POST { action: 'remind' }              409: the form is not mailed any more
  *   PATCH { cardId, email }                the address a row was missing
  *
  * The rows are parsed from the file in the manager's browser (lib/xlsx/read + sheet-import);
@@ -62,7 +63,8 @@ export async function POST(request: Request) {
       if (!ids.length) return NextResponse.json({ error: 'cardIds is required' }, { status: 400 });
       return NextResponse.json({ results: await inviteImported(supabase, caller, ids) });
     }
-    if (action === 'remind') return NextResponse.json({ reminded: await remindStuck(supabase) });
+    // No mail goes with the form any more; an installed app that still asks hears it.
+    if (action === 'remind') return FORM_MAIL_OFF();
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
   } catch (err) {
     console.error('POST /api/academy/import error:', errorCode(err));

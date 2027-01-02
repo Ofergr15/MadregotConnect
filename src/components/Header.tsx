@@ -24,7 +24,9 @@ import { RoleWelcome } from '@/components/RoleWelcome';
 import { InsetSection, InsetRow, LoadError, PartialNote, Sheet, Spinner } from '@/components/ui';
 import { LocaleSwitcher } from '@/components/LocaleSwitcher';
 import { AthleteLink } from '@/components/AthleteLink';
+import { ShelterButton, useShelterSwitch } from '@/components/shelter/ShelterButton';
 import { SetupPill } from '@/components/onboarding/SetupPill';
+import { useOnePlanner } from '@/components/web-admin/use-one-planner';
 
 // The nav list, the role rules and the force-adds live in @/lib/nav-items — this
 // file kept its own copy of all three, and the copy was missing the academy
@@ -193,6 +195,8 @@ export function Header() {
 
   const navReady = permissionsLoaded && !!effectiveRole;
 
+  // Whoever plans in the one week table gets its door by name, beside the logo: among some twenty icons without words it was not found.
+  const planner = useOnePlanner();
   const navItems = navReady
     ? resolveNavItems({
         permissions,
@@ -207,6 +211,7 @@ export function Header() {
         fallback: true,
       })
     : [];
+  const plannerItem = planner.on && planner.wide ? navItems.find((item) => item.tab === 'plan/new') : undefined;
 
   // Moving yourself between pace groups. The write used to go straight to
   // PostgREST from the browser under the anon key; it now goes through the route
@@ -250,6 +255,7 @@ export function Header() {
     window.location.href = '/';
   };
 
+  const shelterOn = useShelterSwitch();
   const roleViews = useRoleViews(meData?.roles, userRole, isSuper);
   const showViewSwitch = !viewMode && roleViews.views.length > 1;
   const initials = userName
@@ -276,10 +282,8 @@ export function Header() {
                 home button on all 32 signed-in pages. */}
             {pathname === '/feed' ? <FeedScopeButton myGroupId={groupId} /> : (
             <Link href="/feed" className="flex items-center gap-2.5 -m-1 p-1">
-              {/* The mark is a dark PNG; `brightness-0` flattens it to solid
-                  black, which is what the page grey wants. */}
-              <img src="/images/logo.png" alt="Madregot" className="h-9 w-9 object-contain brightness-0" />
-              <span className="text-base font-bold tracking-tight hidden sm:inline">Madregot</span>
+              {/* The club's logo of 31.12: a wordmark, so no name beside it. */}
+              <span className="flex h-9 items-center"><img src="/images/madregot-club-logo.png" alt="Madregot" className="h-[22px] w-auto" /></span>
             </Link>
             )}
             {/* ── SPEAK UP, next to the logo, on every screen size. ──
@@ -303,6 +307,7 @@ export function Header() {
                 for staff, admins and the super user. */}
             {canReport && (() => {
               const isActive = pathname === '/dashboard/review';
+              // The shelter button takes its place on the phone; the "More" sheet still has it.
               return (
                 <>
                   {/* Phone: icon only — the right-hand cluster already owns three
@@ -311,7 +316,8 @@ export function Header() {
                     href="/dashboard/review"
                     aria-label={t('review')}
                     className={cn(
-                      'md:hidden flex items-center justify-center w-11 h-11 rounded-full active:scale-95 transition-transform',
+                      shelterOn ? 'hidden' : 'md:hidden flex',
+                      'items-center justify-center w-11 h-11 rounded-full active:scale-95 transition-transform',
                       isActive ? 'bg-band-3 text-ink-900' : 'bg-band-3/20 text-band-3-ink',
                     )}
                   >
@@ -327,11 +333,21 @@ export function Header() {
                     )}
                   >
                     <Bug className="h-4 w-4" />
-                    <span className="text-xs font-bold">{t('review')}</span>
+                    {/* Two named buttons don't fit a laptop beside the icons, so this one keeps its name for a screen reader. */}
+                    <span className={plannerItem ? 'sr-only' : 'text-xs font-bold'}>{t('review')}</span>
                   </Link>
                 </>
               );
             })()}
+            {plannerItem && (
+              <Link
+                href={plannerItem.href}
+                data-tour={`tab-${plannerItem.tab}`}
+                className="flex items-center px-3.5 h-9 rounded-pill bg-ink-900 text-card font-bold text-sm whitespace-nowrap"
+              >
+                {t('planner')}
+              </Link>
+            )}
           </div>
 
           {/* Desktop: Icon-only navigation with tooltips */}
@@ -343,7 +359,7 @@ export function Header() {
                 ))}
               </>
             ) : (
-              navItems.filter(item => item.tab !== 'review').map((item) => {
+              navItems.filter(item => item.tab !== 'review' && item !== plannerItem).map((item) => {
                 const Icon = item.icon;
                 const isActive = pathname === item.href;
                 return (
@@ -413,6 +429,7 @@ export function Header() {
               </div>
             )}
 
+            <ShelterButton className="h-9" />
             {/* Search (roadmap #17). Mobile has its own entry below — the round
                 icon button next to the bell — plus a row in BottomTabBar's
                 "More" sheet. */}
@@ -581,7 +598,8 @@ export function Header() {
           {/* Mobile: bell (→ notifications inbox) + avatar (→ account menu).
               Navigation lives in the bottom tab bar; these are the only header
               actions on the phone. */}
-          <div className="md:hidden flex items-center gap-2">
+          <div className={cn('md:hidden flex items-center', shelterOn ? 'gap-1' : 'gap-2')}>
+            <ShelterButton className="max-[374px]:px-2" />
             {/* Before the bell, not after: the eye lands on the start of the row.
                 A brand-colour ring now, not a red alarm. Self-hiding — see SetupPill. */}
             {isAthlete && <SetupPill />}
@@ -632,7 +650,9 @@ export function Header() {
               href="/dashboard/search"
               aria-label={t('search')}
               className={cn(
-                'flex items-center justify-center w-11 h-11 rounded-full active:scale-95 transition-transform',
+                // The feed's name is beside the logo: with the shelter button too there is no room. The "More" sheet has search.
+                shelterOn && pathname === '/feed' ? 'hidden' : 'flex',
+                'items-center justify-center w-11 h-11 rounded-full active:scale-95 transition-transform',
                 'bg-card text-brand-600',
               )}
             >

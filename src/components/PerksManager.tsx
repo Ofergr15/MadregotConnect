@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Gift, Loader2, Plus, ImagePlus, X, Trash2, Pencil, Eye, EyeOff } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
-import { Sheet, Button, LoadingBlock, EmptyState, ConfirmSheet, SegmentedControl, SaveFailed } from '@/components/ui';
+import { Sheet, Button, LoadingBlock, EmptyState, ConfirmSheet, SegmentedControl, SaveFailed, Switch } from '@/components/ui';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { REQUEST_TIMEOUT_MS } from '@/lib/api';
 import { authedFetch } from '@/lib/auth/authed-fetch';
@@ -48,7 +48,7 @@ function missingOn(p: Perk, t: (key: string) => string): string[] {
 export function PerksManager() {
   const t = useTranslations('perksManager');
   const tPublish = useTranslations('publish');
-  /** A new perk is told to the whole club: one whose save got no answer is looked for, not sent again. */
+  /** A new perk may be told to the whole club: one whose save got no answer is looked for, not sent again. */
   const adding = useRef(saveOrFind<Perk>());
   const [perks, setPerks] = useState<Perk[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,6 +62,8 @@ export function PerksManager() {
   const [discountCode, setDiscountCode] = useState('');
   const [redeemUrl, setRedeemUrl] = useState('');
   const [tier, setTier] = useState<'all' | 'core_runner'>('all');
+  /** Off: a new perk tells nobody unless the person adding it asks. */
+  const [notify, setNotify] = useState(false);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageCleared, setImageCleared] = useState(false);
@@ -89,7 +91,7 @@ export function PerksManager() {
   const resetForm = () => {
     setEditingId(null);
     setSponsorName(''); setTitleHe(''); setTitleEn(''); setDescriptionHe(''); setDescriptionEn('');
-    setDiscountCode(''); setRedeemUrl(''); setTier('all');
+    setDiscountCode(''); setRedeemUrl(''); setTier('all'); setNotify(false);
     setImageFile(null); setImagePreview(null); setImageCleared(false); setError(null);
   };
   const openNew = () => { resetForm(); adding.current.forget(); setSheetOpen(true); };
@@ -159,7 +161,7 @@ export function PerksManager() {
         const known = new Set(perks.map((p) => p.id));
         const saved = await adding.current.save({
           key: JSON.stringify([words, imageFile && [imageFile.name, imageFile.size, imageFile.lastModified], imageCleared]),
-          send: () => authedFetch('/api/admin/perks', { method: 'POST', ...init }),
+          send: () => authedFetch('/api/admin/perks', { method: 'POST', ...init, body: JSON.stringify({ ...payload, notify }) }),
           find: async () => {
             const res = await authedFetch('/api/admin/perks', { cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
             if (!res.ok) throw new Error(String(res.status));
@@ -337,6 +339,16 @@ export function PerksManager() {
               ]}
             />
           </div>
+
+          {!editingId && (
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-ink-700">{t('notify')}</p>
+                <p className="text-xs text-ink-400 mt-0.5">{t('notifyHint')}</p>
+              </div>
+              <Switch checked={notify} onChange={setNotify} size="sm" ariaLabel={t('notify')} />
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-ink-400 mb-1.5">{t('perkImage')}</label>

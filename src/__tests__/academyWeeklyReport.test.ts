@@ -40,7 +40,7 @@ vi.mock('@/lib/academy/pairing-server', async (orig) => ({
   visibleTraineeIds: (...a: unknown[]) => visible(...a),
 }));
 vi.mock('@/lib/academy/settings-server', () => ({
-  loadAcademySettings: async () => ({ report: { recipients: ['manager@club.test'], day: 1 }, tolerances: {} }),
+  loadAcademySettings: async () => ({ report: { on: true, recipients: ['manager@club.test'], day: 1 }, tolerances: {} }),
 }));
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
 vi.mock('@/lib/academy/book-server', () => ({ allAcademyTraineeIds: async () => [] }));

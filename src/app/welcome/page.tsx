@@ -6,21 +6,21 @@
 // are inside — signed in once, in the app itself, where an iPhone keeps the login
 // and can show notifications. Strava stays available underneath.
 //
-// Without a link (or with one nobody knows) this is the email-code sign-in: the
-// address is typed here and the same /api/auth/email-code flow runs on it. It
-// never sends anyone to "/" — that is the marketing page.
+// Without a link, or with one nobody knows, there is one sign-in on the site:
+// its own, opened by /?signin=1.
 //
 // The journey's one look (components/onboarding/journey-ui). "ההתקנה הצליחה" and
 // the install step's ✓ are claimed ONLY when this really runs installed.
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useTranslations } from 'next-intl';
 import { INSTALL_KEY } from '@/lib/auth/install-key';
 import { helpWhatsAppHref } from '@/lib/help-whatsapp';
 import { getSupabase } from '@/lib/supabase/client';
-import { apiFetcher } from '@/lib/api';
+import { AccountChoice } from '@/components/auth/AccountChoice';
+import { apiFetcher, apiHeaders } from '@/lib/api';
 import { postLoginPath } from '@/lib/auth/landing';
+import { returnToOr } from '@/lib/auth/return-to';
 import { ONBOARDING_V2_KEY } from '@/lib/install/v2';
 import { useIsComputer } from '@/lib/install/use-computer';
 import { isIosDevice, isStandalone } from '@/lib/pwa';
@@ -29,26 +29,32 @@ import {
   JOURNEY, JourneyCard, JourneyHero, JourneyScreen, JourneyTracker, PrimaryButton, SecondaryButton,
 } from '@/components/onboarding/journey-ui';
 
-type Who = { firstName: string | null; maskedEmail: string };
+type Who = { firstName: string | null; maskedEmail: string; mine?: boolean };
+
+/** Whose link this is; null when nobody's. Signed in, the answer also says whether it is this account's. */
+async function askWho(t: string, signedIn: boolean): Promise<Who | null> {
+  const headers = signedIn ? await apiHeaders(true) : { 'Content-Type': 'application/json' };
+  const res = await fetch('/api/auth/email-code', { method: 'POST', headers, body: JSON.stringify({ action: 'who', token: t }) });
+  return res.ok ? res.json() : null;
+}
+
+/** The site's own sign-in. */
+const SIGN_IN = '/?signin=1';
 
 /** How long "שליחת קוד חדש" waits after a send. */
 const RESEND_SECONDS = 30;
 
 export default function WelcomePage() {
   const router = useRouter();
-  const tCode = useTranslations('emailCodeSheet');
   // On a computer nothing was installed: no "installed 🎉", no install step.
   const computer = useIsComputer();
   const [standalone, setStandalone] = useState(false);
   const [ios, setIos] = useState(false);
   const [token, setToken] = useState('');
   const [who, setWho] = useState<Who | null>(null);
-  const [unknown, setUnknown] = useState(false);
-  // The unknown-link sign-in: the address typed here.
-  const [typedEmail, setTypedEmail] = useState('');
+  // The link is somebody else's than the account signed in here: whose, and who is in.
+  const [otherIn, setOtherIn] = useState<{ name: string; linkOf: string } | null>(null);
   const [sent, setSent] = useState(false);
-  // The server gives one answer for every typed address (`signin_neutral_answer`).
-  const [neutral, setNeutral] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +63,12 @@ export default function WelcomePage() {
   const [cooldown, setCooldown] = useState(0);
   const codeRef = useRef<HTMLInputElement>(null);
   const help = helpWhatsAppHref('היי, אני בכניסה לאפליקציה של מדרגות והקוד במייל לא מגיע');
+
+  const goIn = useRef(async () => {
+    // Already signed in (the installed app's next opens): an academy-only trainee lands on Today.
+    const me = await apiFetcher<{ academyOnly?: boolean }>('/api/auth/me').catch(() => null);
+    router.replace(postLoginPath({ isAcademy: !!me?.academyOnly, groupId: null }));
+  });
 
   useEffect(() => {
     setStandalone(isStandalone());
@@ -69,15 +81,22 @@ export default function WelcomePage() {
     setToken(t);
     trackOnb('welcome_open', { token: t || null, once: true });
     // This IS the new flow's app: the rest of v2 (the notifications picture) follows it here.
-    // Not for the setup's icon: the required setup (components/setup/SetupGate) owns that run.
-    if (!k) { try { localStorage.setItem(ONBOARDING_V2_KEY, '1'); } catch { /* private mode */ } }
+    // Not for a visit that only passes on to the sign-in, which would then be held at the install guide. Not for the setup's icon: the required setup (components/setup/SetupGate) owns that run.
+    const newFlow = () => { if (!k) { try { localStorage.setItem(ONBOARDING_V2_KEY, '1'); } catch { /* private mode */ } } };
     (async () => {
       const supabase = getSupabase();
       const { data } = await supabase.auth.getSession();
       if (data.session && localStorage.getItem('athlete_id')) {
-        // Already signed in (the installed app's next opens): an academy-only trainee lands on Today.
-        const me = await apiFetcher<{ academyOnly?: boolean }>('/api/auth/me').catch(() => null);
-        router.replace(postLoginPath({ isAcademy: !!me?.academyOnly, groupId: null }));
+        newFlow();
+        // Android opens every link in the installed app, where somebody else may be signed in: then
+        // they choose. A link nobody knows, or no answer, goes in as before. So does an iPhone's icon, which
+        // may carry an old link and never receives a new one.
+        const link = t && !(isStandalone() && isIosDevice()) ? await askWho(t, true).catch(() => null) : null;
+        if (link && link.mine === false) {
+          setOtherIn({ name: localStorage.getItem('athlete_name') || '', linkOf: link.firstName || link.maskedEmail });
+          return;
+        }
+        goIn.current();
         return;
       }
       if (INSTALL_KEY.test(k)) {
@@ -89,11 +108,12 @@ export default function WelcomePage() {
         }
         // Spent or expired: the ordinary sign-in below, nothing lost.
       }
-      if (!t) { setUnknown(true); return; }
-      const res = await fetch('/api/auth/email-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'who', token: t }) });
-      if (!res.ok) { setUnknown(true); return; }
-      setWho(await res.json());
-    })().catch(() => setUnknown(true));
+      if (!t) { router.replace(SIGN_IN); return; }
+      const link = await askWho(t, false);
+      if (!link) { router.replace(SIGN_IN); return; }
+      newFlow();
+      setWho(link);
+    })().catch(() => router.replace(SIGN_IN));
   }, [router]);
 
   useEffect(() => {
@@ -102,12 +122,11 @@ export default function WelcomePage() {
     return () => clearTimeout(id);
   }, [cooldown]);
 
-  // By the link when there is one the API knows; by the typed address otherwise
-  // (the route reads `email` only when no token is given).
+  // The code goes to the address of the link, which the server knows.
   const post = (body: object) => fetch('/api/auth/email-code', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(unknown ? { email: typedEmail.trim(), ...body } : { token, ...body }),
+    body: JSON.stringify({ token, ...body }),
   });
 
   const send = async (e?: React.FormEvent) => {
@@ -118,8 +137,6 @@ export default function WelcomePage() {
       if (res.status === 429) throw new Error('נשלחו כבר כמה קודים. נסו שוב בעוד רבע שעה.');
       if (res.status === 400) throw new Error('הכתובת לא נראית תקינה.');
       if (!res.ok) throw new Error('לא הצלחנו לשלוח. נסו שוב.');
-      const said = (await res.json().catch(() => null)) as { neutral?: boolean } | null;
-      setNeutral(said?.neutral === true);
       setSent(true); setCode(''); setCooldown(RESEND_SECONDS);
     } catch (err) { setError(err instanceof Error ? err.message : 'משהו השתבש'); } finally { setBusy(false); }
   };
@@ -141,7 +158,7 @@ export default function WelcomePage() {
       if (who?.firstName) localStorage.setItem('mc-first-name', who.firstName);
       localStorage.setItem('athlete_email', data.email);
       if (data.groupId) localStorage.setItem('athlete_group_id', data.groupId); else localStorage.removeItem('athlete_group_id');
-      router.replace(postLoginPath({ role: data.role, isAcademy: data.isAcademy, groupId: data.groupId }));
+      router.replace(returnToOr(postLoginPath({ role: data.role, isAcademy: data.isAcademy, groupId: data.groupId })));
     } catch (err) {
       failed = true;
       setError(err instanceof Error ? err.message : 'משהו השתבש');
@@ -154,17 +171,20 @@ export default function WelcomePage() {
     }
   };
 
-  // The address the code goes to: masked by the link, or the one they typed.
-  const to = unknown ? typedEmail.trim() : who?.maskedEmail || '';
+  if (otherIn) return <AccountChoice {...otherIn} next={`/welcome?t=${encodeURIComponent(token)}`} onStay={() => void goIn.current()} />;
+
+  // Not known yet whose link this is, or on the way to the sign-in.
+  if (!who) return <div className="min-h-viewport bg-[#F6F5F1]" aria-busy="true" />;
+
+  // The address the code goes to: masked by the link.
+  const to = who.maskedEmail;
   const tip = computer ? 'אפשר להעתיק מהמייל ולהדביק כאן' : ios ? 'באייפון הוא יופיע מעל המקלדת, לוחצים עליו' : null;
-  // A phone browser tab installed nothing: the step stays, drawn neutral, no ✓ on it.
-  const installSkipped = !computer && !standalone;
 
   const hero = (
     <JourneyHero
       eyebrow={standalone && !computer ? 'ההתקנה הצליחה 🎉' : 'מועדון הריצה של מדרגות'}
-      title={who?.firstName ? `שלום, ${who.firstName} 👋` : 'ברוכים הבאים 👋'}
-      subtitle={unknown && !sent ? 'נכנסים עם המייל שאיתו נרשמתם' : 'נשאר רק להיכנס, פעם אחת'}
+      title={who.firstName ? `שלום, ${who.firstName}` : 'ברוכים הבאים'}
+      subtitle="נשאר רק להיכנס, פעם אחת"
     />
   );
 
@@ -184,31 +204,14 @@ export default function WelcomePage() {
                 לא הגיע? כדאי לבדוק בספאם
                 {help && <> · <a href={help} target="_blank" rel="noopener noreferrer" className="font-bold underline">כתבו לנו בווטסאפ</a></>}
               </p>
-              {/* The same for every typed address. A personal link's person has joined already. */}
-              {unknown && (
-                <>
-                  <p className="text-center text-[13px]" style={{ color: JOURNEY.soft }}>לא הגיע קוד? אם ההרשמה עוד מחכה לאישור, קוד יישלח רק אחרי האישור.</p>
-                  <SecondaryButton href="/register">עוד לא הצטרפתם? לבקשת הצטרפות</SecondaryButton>
-                </>
-              )}
             </>
           }
         >
-          <JourneyTracker done={3} computer={computer} installSkipped={installSkipped} />
+          <JourneyTracker done={2} computer={computer} />
           <JourneyCard className="text-center">
-            {unknown && neutral ? (
-              <p className="text-[15px] leading-relaxed" style={{ color: JOURNEY.body }}>
-                {tCode.rich('neutral', { email: to, bdi: (chunks) => <bdi dir="ltr" className="font-bold">{chunks}</bdi> })}
-              </p>
-            ) : (
-              <>
-                <p className="text-[15px] leading-relaxed" style={{ color: JOURNEY.body }}>
-                  שלחנו קוד אל <bdi dir="ltr" className="font-bold">{to}</bdi>
-                </p>
-                {/* The route answers the same for an address it does not know; say so. */}
-                {unknown && <p className="mt-0.5 text-[13px]" style={{ color: JOURNEY.soft }}>אם הכתובת רשומה במועדון, הקוד כבר בדרך</p>}
-              </>
-            )}
+            <p className="text-[15px] leading-relaxed" style={{ color: JOURNEY.body }}>
+              שלחנו קוד אל <bdi dir="ltr" className="font-bold">{to}</bdi>
+            </p>
             {tip && <p className="mt-0.5 text-[13px]" style={{ color: JOURNEY.soft }}>{tip}</p>}
             <input
               ref={codeRef}
@@ -228,42 +231,6 @@ export default function WelcomePage() {
     );
   }
 
-  if (unknown) {
-    return (
-      <form onSubmit={send}>
-        <JourneyScreen
-          testId="welcome-unknown"
-          hero={hero}
-          actions={
-            <>
-              <PrimaryButton type="submit" disabled={busy || !typedEmail.trim()}>{busy ? 'שולחים…' : 'שלחו לי קוד'}</PrimaryButton>
-              <SecondaryButton href="/register?onb=v2">עוד לא נרשמתם? להרשמה</SecondaryButton>
-              {/* Strava's sign-in lives on the landing page. */}
-              <SecondaryButton href="/">נכנסים עם Strava</SecondaryButton>
-            </>
-          }
-        >
-          <JourneyTracker done={3} computer={computer} installSkipped={installSkipped} />
-          <JourneyCard>
-            <label htmlFor="welcome-email" className="mb-1 block text-[13px] font-bold" style={{ color: JOURNEY.soft }}>
-              נשלח קוד של 6 ספרות למייל שאיתו נרשמתם
-            </label>
-            <input
-              id="welcome-email" type="email" inputMode="email" autoComplete="email" required
-              value={typedEmail}
-              onChange={(e) => setTypedEmail(e.target.value)}
-              dir={typedEmail ? 'ltr' : 'rtl'}
-              placeholder="המייל שלכם"
-              className={`h-[52px] w-full rounded-2xl border px-4 text-base focus:outline-none ${typedEmail ? 'text-left' : 'text-right'}`}
-              style={{ borderColor: JOURNEY.line, background: JOURNEY.well, color: JOURNEY.ink }}
-            />
-            {error && <p role="alert" className="mt-2 text-[14px] font-bold" style={{ color: JOURNEY.red }}>{error}</p>}
-          </JourneyCard>
-        </JourneyScreen>
-      </form>
-    );
-  }
-
   return (
     <form onSubmit={send}>
       <JourneyScreen
@@ -271,16 +238,16 @@ export default function WelcomePage() {
         hero={hero}
         actions={
           <>
-            <PrimaryButton type="submit" disabled={busy || !who}>{busy ? 'שולחים…' : 'שלחו לי קוד'}</PrimaryButton>
-            {/* Another address = the typed-address sign-in right here; Strava is offered on that screen. */}
-            <SecondaryButton onClick={() => { setError(null); setUnknown(true); }}>נכנסים אחרת (Strava / מייל אחר)</SecondaryButton>
+            <PrimaryButton type="submit" disabled={busy}>{busy ? 'שולחים…' : 'שלחו לי קוד'}</PrimaryButton>
+            {/* Another address = the site's own sign-in. */}
+            <SecondaryButton href={SIGN_IN}>נכנסים עם מייל אחר</SecondaryButton>
           </>
         }
       >
-        <JourneyTracker done={3} computer={computer} installSkipped={installSkipped} />
+        <JourneyTracker done={2} computer={computer} />
         <JourneyCard className="text-center">
           <p className="text-[14px]" style={{ color: JOURNEY.soft }}>נשלח לכם קוד של 6 ספרות אל</p>
-          {who && <bdi dir="ltr" className="mt-0.5 block text-[16px] font-bold" style={{ color: JOURNEY.ink }}>{who.maskedEmail}</bdi>}
+          <bdi dir="ltr" className="mt-0.5 block text-[16px] font-bold" style={{ color: JOURNEY.ink }}>{who.maskedEmail}</bdi>
           {error && <p role="alert" className="mt-2 text-[14px] font-bold" style={{ color: JOURNEY.red }}>{error}</p>}
         </JourneyCard>
       </JourneyScreen>

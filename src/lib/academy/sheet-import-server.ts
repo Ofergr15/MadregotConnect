@@ -4,7 +4,6 @@ import { COACH_ID } from '@/lib/constants';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { notifyAcademyExistingForm } from '@/lib/email';
 import { canTakeTrainees } from './coaches';
 import { readRosterForMatching, clubMembers } from './link-server';
 import { clubMatchFor, isSyntheticEmail, normalizeEmail, normalizePhone, suggestAthleteLinks, type AthleteMatch } from './link';
@@ -221,17 +220,19 @@ export interface BoardRow {
   stage: ImportStage;
   stuck: boolean;
   invitedAt: string | null;
+  /** Invited and not filled yet: the personal link to the form, for staff to send. No mail goes with it. */
+  formUrl: string | null;
   hasResults: boolean;
   /** Staff-only: the call notes from the file. */
   staffNote: string | null;
-  /** The latest send of the mail that matters now (form before acceptance, install after), from email_log. */
+  /** The latest send of the mail that matters now (the install mail, after the acceptance), from email_log. */
   mail: MailState | null;
 }
 
 /** Every card the file opened, and where each person is: not invited → invited → confirmed → in the app. */
 export async function loadImportBoard(supabase: Db, now = Date.now()): Promise<BoardRow[]> {
   const sel = await supabase.from('academy_candidates')
-    .select('id, name, email, phone, source, athlete_id, invited_at, accepted_at, archived_at, intake')
+    .select('id, name, email, phone, source, athlete_id, invited_at, accepted_at, archived_at, intake, invite_token')
     .in('source', ['import', 'existing']);
   const cards = rowsOf<Record<string, any>>(sel).filter((c) => !c.archived_at && isImportedIntake(c.intake));
   const athleteIds = cards.map((c) => c.athlete_id).filter(Boolean) as string[];
@@ -260,6 +261,7 @@ export async function loadImportBoard(supabase: Db, now = Date.now()): Promise<B
       requestedBand: typeof imp.requestedBand === 'number' ? imp.requestedBand : null,
       marked: imp.marked === true, linked,
       stage, stuck: isStuck(stage, c.invited_at ?? null, now), invitedAt: c.invited_at ?? null,
+      formUrl: stage === 'invited' && !linked && !c.accepted_at && c.invite_token ? inviteUrl(c.invite_token) : null,
       hasResults: !!c.intake?.sheet_results, staffNote: typeof imp.staffNote === 'string' ? imp.staffNote : null,
       mail: stage === 'not_invited' || stage === 'in_app' ? null : currentMail(mails.get(c.id), !!c.accepted_at),
     };
@@ -285,7 +287,7 @@ export function athleteExtrasFromIntake(intake: Record<string, any>): Record<str
   return out;
 }
 
-export interface InviteOutcome { cardId: string; ok: boolean; error?: string; emailed?: boolean; emailError?: string | null; moved?: boolean; /** Invited, and saving the coaches from the file failed: to be checked. */ coachesNotSet?: boolean; /** Item 142, `moved`: their message waits for an approval / could not be put up for one, so it is not sent. */ messageWaits?: true; messageLost?: true }
+export interface InviteOutcome { cardId: string; ok: boolean; error?: string; emailed?: boolean; moved?: boolean; /** Invited, and saving the coaches from the file failed: to be checked. */ coachesNotSet?: boolean; /** Item 142, `moved`: their message waits for an approval / could not be put up for one, so it is not sent. */ messageWaits?: true; messageLost?: true }
 
 /**
  * Takes this caller's "chosen by" off a card whose invitation failed. Only that: the answers are the ones on the card
@@ -371,25 +373,9 @@ export async function inviteImported(supabase: Db, caller: VerifiedCaller, cardI
       out.push({ cardId: id, ok: false, error: String(result.body.error || 'invite_failed') });
       continue;
     }
-    const emailed = result.body.emailed === true;
-    out.push({ cardId: id, ok: true, emailed, ...(emailed ? {} : { emailError: (result.body.emailError as string | null) ?? 'send_failed' }), ...(result.body.coachesNotSet === true ? { coachesNotSet: true } : {}) });
+    out.push({ cardId: id, ok: true, emailed: false, ...(result.body.coachesNotSet === true ? { coachesNotSet: true } : {}) });
   }
   return out;
-}
-
-/** "תזכורת לכולם": the details form again, for whoever was invited 48+ hours ago and has not filled it. */
-export async function remindStuck(supabase: Db): Promise<number> {
-  const board = await loadImportBoard(supabase);
-  let sent = 0;
-  for (const r of board.filter((x) => x.stuck && x.email)) {
-    const { data } = await supabase.from('academy_candidates').select('invite_token, athlete_id').eq('id', r.cardId).maybeSingle();
-    const token = (data as { invite_token?: string | null } | null)?.invite_token;
-    if (!token) continue;
-    const res = await notifyAcademyExistingForm({ email: r.email!, name: r.name, url: inviteUrl(token), candidateId: r.cardId, athleteId: (data as { athlete_id?: string | null }).athlete_id ?? null })
-      .catch(() => null);
-    if (res?.ok) sent++;
-  }
-  return sent;
 }
 
 export async function setCardEmail(supabase: Db, cardId: string, raw: string): Promise<Response> {

@@ -7,16 +7,15 @@ import { describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ sent: [] as Array<{ template: string; subject: string; html: string }> }));
 vi.mock('@/lib/email/send', () => ({ sendEmail: async (m: { template: string; subject: string; html: string }) => { h.sent.push(m); return { ok: true }; } }));
 
-import { notifyAdminNewSignupRequest, notifyAdminNewUser, notifyAdminUserApproved, sendAcademyWeeklyReport } from '@/lib/email';
+import { notifyAdminNewSignupRequest, notifyAdminNewUser, sendAcademyWeeklyReport } from '@/lib/email';
 
 describe('staff mails', () => {
   it('are all in Hebrew on the club shell', async () => {
     h.sent = [];
     await notifyAdminNewSignupRequest({ email: 'dana@example.com', name: 'Dana Levi', groupName: 'Group B - SUB 2:35' });
     await notifyAdminNewUser({ name: 'Dana Levi', email: 'dana@example.com', onboardingStatus: 'garmin_authed' });
-    await notifyAdminUserApproved({ email: 'a@x.com' }, { name: 'Dana Levi', email: 'dana@example.com' });
     await sendAcademyWeeklyReport({ weekStart: '2026-10-04', weekEnd: '2026-10-10', rows: [{ name: 'Shay', plannedCount: 4, completedCount: 3, completionRate: 0.75, avgScore: 0.8 } as never] });
-    expect(h.sent).toHaveLength(4);
+    expect(h.sent).toHaveLength(3);
     for (const m of h.sent) {
       expect(m.html, m.template).toMatch(/dir="rtl"/);
       expect(m.html, m.template).toMatch(/mail-logo\.png/);

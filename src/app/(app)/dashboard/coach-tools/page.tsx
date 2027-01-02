@@ -14,6 +14,7 @@ import { getSupabase } from '@/lib/supabase/client';
 import { isViewingPerson } from '@/lib/view-as-person';
 import { useApi } from '@/lib/api';
 import { useFeature } from '@/lib/features/use-feature';
+import { useOnePlanner } from '@/components/web-admin/use-one-planner';
 import { isSuperUser } from '@/lib/constants';
 import { getViewMode, MAINTENANCE_MODE } from '@/lib/impersonation';
 import { getActiveViewRole, getStoredView } from '@/lib/role-views';
@@ -110,7 +111,9 @@ function CoachToolsClassic() {
   const isAdminLens = role === 'admin' || held.includes('admin') || (!previewRole && isSuperUser(email));
   const isClubCoachLens = isAdminLens || held.includes('coach');
   // A race workout for one runner, straight to their Garmin (personal_race_workout flag).
-  const personalWorkout = useFeature('personal_race_workout');
+  // With one planner on the website a runner's week is written there, and this second way in is not shown.
+  const onePlanner = useOnePlanner().on;
+  const personalWorkout = useFeature('personal_race_workout') && !onePlanner;
   const tpw = useTranslations('personalWorkout');
   // A manager is stored as academy_coach + academy_manager, so both parts would show.
   // The top bar's view switch (lib/role-views.ts) decides: in the manager view the

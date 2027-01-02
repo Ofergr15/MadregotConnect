@@ -30,6 +30,14 @@ export function trackFromQuery(q: { get(k: string): string | null } | null): Tra
   return path === 'academy' && (track === 'teams' || track === 'online') ? track : null;
 }
 
+/** Where a link to the form was pressed: `ig` and `form` are the academy's own (lib/academy/intake, sourceFromParam). */
+export const sourceOf = (q: { get(k: string): string | null } | null): string => { const s = q?.get('src'); return s === 'ig' || s === 'form' ? s : 'join'; };
+
+/** What came before the form: an academy invitation, or a sign-in that found no account. */
+export interface Known { first?: string; last?: string; email?: string; phone?: string }
+/** Left by /auth/resolve for this tab, so an address is never in the page's own. */
+export const SIGNED_IN_AS_KEY = 'signup-known';
+
 export interface Answers {
   first: string; last: string; fullName: string;
   day: string; month: string; year: string;
@@ -144,14 +152,14 @@ export const HEALTH_STORED = ['בריא לחלוטין', 'יש בעיה רפוא
 const HEARD_STORED: Partial<Record<HeardFrom, string>> = { instagram: 'אינסטגרם', facebook: 'פייסבוק', 'club-member': 'חברים' };
 const HEARD_OTHER: Partial<Record<HeardFrom, string>> = { 'saw-us': 'ראו אותנו רצים', race: 'מרוץ' };
 
-/** POST /api/academy/register. */
-export function academyBody(track: 'teams' | 'online', a: Answers) {
+/** POST /api/academy/register. The invitation's token keeps the form on the card it was sent from. */
+export function academyBody(track: 'teams' | 'online', a: Answers, from: { src?: string; inviteToken?: string | null } = {}) {
   const secs = raceTime(a.time, a.dist);
   const firstName = normalizeDisplayName(a.first), lastName = normalizeDisplayName(a.last);
   const heard = a.heard ? HEARD_STORED[a.heard] ?? 'אחר' : undefined;
   const other = a.heard ? (a.heard === 'other' ? a.heardOther.trim() : HEARD_OTHER[a.heard]) : undefined;
   return {
-    name: `${firstName} ${lastName}`, email: a.email.trim(), phone: a.phone.trim(), src: 'join',
+    name: `${firstName} ${lastName}`, email: a.email.trim(), phone: a.phone.trim(), src: from.src ?? 'join', ...(from.inviteToken ? { inviteToken: from.inviteToken } : {}),
     intake: {
       firstName, lastName, focus: FOCUS[track], birthDate: birthDateOf(a),
       ...(a.gender ? { gender: a.gender === 'male' ? 'גבר' : 'אישה' } : {}),

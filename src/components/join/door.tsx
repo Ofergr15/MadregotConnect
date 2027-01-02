@@ -4,7 +4,8 @@ import Image from 'next/image';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 
-/** What the site's two doors, sign-up and sign-in, share: the field, the button, "who we are" and the photo beside the form. */
+/** The logo has one place on every sign-up, sign-in and join page: centred, 44px high, under the photo, with the title centred below it. A step that asks
+ *  something carries no logo on a phone. What the site's two doors, sign-up and sign-in, share: the field, the button, "who we are" and the photo beside the form. */
 export const FOCUS = 'focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-1 focus-visible:outline-[#D9A400]/60';
 export const INPUT = cn('w-full rounded-2xl border-[1.5px] bg-white px-4 text-lg font-medium text-ink-900 placeholder:font-normal placeholder:text-[#6B6B70]', FOCUS);
 export const PRIMARY = cn('flex min-h-[56px] w-full items-center justify-center rounded-[18px] bg-[#1D1E26] px-5 text-[17px] font-bold text-white disabled:opacity-60', FOCUS);

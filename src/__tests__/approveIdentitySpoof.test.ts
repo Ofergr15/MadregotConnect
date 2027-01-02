@@ -18,7 +18,7 @@ vi.mock('@/lib/auth-session', () => ({
   authError: (a: { status: number }) => new Response('{}', { status: a.status }),
 }));
 vi.mock('@/lib/maintenance-release', () => ({ releaseFromMaintenance: async () => ({ released: false, on: false }) }));
-vi.mock('@/lib/email', () => ({ notifyUserApproved: h.outbound, notifyAdminUserApproved: h.outbound, notifyAcademyApproved: h.outbound }));
+vi.mock('@/lib/email', () => ({ notifyUserApproved: h.outbound, notifyAcademyApproved: h.outbound }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: h.outbound }));
 vi.mock('@/lib/onboarding/approval-sync', () => ({ syncApprovedJoiner: h.sync }));
 vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: async () => {}, deviceFromUa: () => 'test' }));
@@ -35,7 +35,7 @@ vi.mock('@/lib/supabase/server', () => ({
         h.updates.push(r);
         const w: any = {
           eq: () => w,
-          or: () => w,
+          not: () => w,
           select: async () => ({ data: [{ id: 'ath-1' }], error: null }),
           then: (res: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(res),
         };

@@ -1,5 +1,7 @@
 import { memberPackName, resolveGroup } from '@/lib/utils';
 import { ageCountsOf } from './ages';
+import { isOpenedPack } from '@/lib/academy/bands';
+import { keysOfStage } from '@/lib/academy/funnel';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 /**
  * "מדרגות במספרים" — the club's numbers in one place (mockup
@@ -22,7 +24,7 @@ const TEAM_DAYS_DEFAULT = [2, 5];
 export const ENTRY_STEPS = ['inApp', 'watch', 'test', 'form', 'plan'] as const;
 export type EntryStep = (typeof ENTRY_STEPS)[number];
 /** The intake funnel's stages as the board shows them (lib/academy/funnel), minus the standing order. */
-export const FUNNEL_STAGES = ['contact', 'form', 'intro_call', 'characterization', 'test', 'first_plan'] as const;
+export const FUNNEL_STAGES = ['contact', 'form', 'characterization', 'test', 'first_plan'] as const;
 
 export interface NAthlete {
   id: string; name: string; status: string | null; role: string | null; isSuper?: boolean;
@@ -163,11 +165,15 @@ export function computeClubNumbers(x: NInput) {
   });
   const realCandidates = x.candidates.filter((c) => !/^test /i.test(c.name));
   const reached = (c: NCandidate, stage: string) => stage === 'contact' || c.stages.includes(stage)
-    || (stage === 'test' && c.stages.includes('analysis'));
+    || (stage === 'test' && c.stages.includes('analysis'))
+    // The two calls are one step; a card that has only the older one did it (academy/funnel).
+    || keysOfStage(stage).some((k) => c.stages.includes(k));
   const funnel = FUNNEL_STAGES.map((s) => ({ stage: s, count: realCandidates.filter((c) => reached(c, s)).length }));
   const openCandidates = realCandidates.filter((c) => !c.athleteId || !trainees.some((t) => t.id === c.athleteId));
   const traineesByWeek = weeks.map((w) => trainees.filter((a) => (a.academyJoinedOn ?? createdOn(a)) <= addDays(w, 6)).length);
-  const bands = [4, 5, 6, 7, 8, 9].map((n) => ({ band: n, trainees: trainees.filter((a) => a.bandNumber === n).length }));
+  // The six levels, and the packs the staff opened while somebody is in them.
+  const opened = [...new Set(trainees.flatMap((a) => (isOpenedPack(a.bandNumber) ? [a.bandNumber as number] : [])))].sort((a, b) => a - b);
+  const bands = [4, 5, 6, 7, 8, 9, ...opened].map((n) => ({ band: n, trainees: trainees.filter((a) => a.bandNumber === n).length }));
   const coaches = active.filter((a) => a.role === 'academy_coach').length;
 
   // ── growth (from launch)

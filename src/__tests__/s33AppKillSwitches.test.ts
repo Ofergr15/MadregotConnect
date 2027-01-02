@@ -96,7 +96,7 @@ const ADDED_ON = [
 const KNOWN_ON = ['native_registrations_v2', 'native_pack_requests', 'native_mgmt_lifecycle', 'native_chat_reactions', 'native_race_day_staff'];
 /** native_send_anyone is held off here although newer app builds turn it on: older ones would open the page from before d13834232. */
 const ADDED_OFF = ['native_week_sun_sat', 'native_weather_pace_hint', 'native_coach_week', 'native_coach_month', 'native_coach_month_doors', 'native_coach_week_summary', 'native_month_story', 'native_month_plan_vs_run', 'native_academy_move_staff', 'native_watch_older_version', 'native_academy_coach_bulk', 'native_send_anyone', 'native_notif_skip_week',
-  'native_club_tabs', 'native_pro_four_tabs', 'native_mgmt_one_group', 'native_mgmt_two_tabs', 'native_feed_filter_simple', 'native_photo_link', 'native_look_six',
+  'native_club_tabs', 'native_pro_four_tabs', 'native_mgmt_one_group', 'native_mgmt_two_tabs', 'native_polls_page', 'native_mgmt_applicant_card', 'native_feed_filter_simple', 'native_photo_link', 'native_look_six',
   // From app v307: one deletes for good, the other sends to the whole club.
   'native_event_delete', 'native_photos_auto_publish',
   'native_mgmt_club_management',
@@ -107,7 +107,7 @@ const ADDED_OFF = ['native_week_sun_sat', 'native_weather_pace_hint', 'native_co
   'native_trainee_take_back',
   'native_plan_same_reading', 'native_plan_file_week',
   // From the app of 28.12.
-  'native_packs_both', 'native_watch_send_words', 'native_watch_fix_send', 'native_watch_send_ready', 'native_first_week_connect', 'native_online_home_more', 'native_trainee_contact_more', 'native_trainee_menu_page', 'native_trainee_week_ways', 'native_one_share_sheet', 'native_share_simple', 'native_new_look', 'native_outside_switches', 'native_release_tester', 'native_library_r3', 'native_one_planner', 'native_run_lane', 'native_entry_tour', 'native_profile_setup', 'native_member_card_more', 'native_today_v28g', 'native_day_detail_r17', 'native_pro_subtabs_r4', 'native_postrun_sheet', 'native_postrun_v5', 'native_report_sheet_v28b', 'native_pain_followup_r8', 'native_comments_r8', 'native_feed_v13', 'native_share_run_r15', 'native_profile_u21', 'native_my_data', 'native_sleep_nights', 'native_teammate_r15', 'native_club_flagship', 'native_event_flagship', 'native_event_editor_r19', 'native_sponsors_r5', 'native_notifications_v4', 'native_connections_flagship', 'native_strava_connected_r2', 'native_connect_staff_hint', 'native_settings_r5', 'native_settings_hub_r20', 'native_settings_personal_read', 'native_settings_signout_sheet', 'native_help_about_r3', 'native_edge_states_r10', 'native_academy_home_order', 'native_coach_shell_r14', 'native_share_hidden_door', 'native_plan_detail', 'native_injured_pack', 'native_trainee_health_rows', 'native_messages_by_bell', 'native_messages_new',
+  'native_packs_both', 'native_watch_send_words', 'native_watch_fix_send', 'native_watch_send_ready', 'native_first_week_connect', 'native_online_home_more', 'native_trainee_contact_more', 'native_trainee_menu_page', 'native_trainee_week_ways', 'native_one_share_sheet', 'native_share_simple', 'native_club_numbers', 'native_new_look', 'native_outside_switches', 'native_release_tester', 'native_feed_new', 'native_chat_look', 'native_library_r3', 'native_one_planner', 'native_run_lane', 'native_entry_tour', 'native_profile_setup', 'native_member_card_more', 'native_today_v28g', 'native_day_detail_r17', 'native_pro_subtabs_r4', 'native_postrun_sheet', 'native_postrun_v5', 'native_report_sheet_v28b', 'native_pain_followup_r8', 'native_comments_r8', 'native_feed_v13', 'native_share_run_r15', 'native_profile_u21', 'native_my_data', 'native_sleep_nights', 'native_teammate_r15', 'native_club_flagship', 'native_event_flagship', 'native_event_editor_r19', 'native_sponsors_r5', 'native_notifications_v4', 'native_connections_flagship', 'native_strava_connected_r2', 'native_connect_staff_hint', 'native_settings_r5', 'native_settings_hub_r20', 'native_settings_personal_read', 'native_settings_signout_sheet', 'native_help_about_r3', 'native_edge_states_r10', 'native_academy_home_order', 'native_coach_shell_r14', 'native_share_hidden_door', 'native_plan_detail', 'native_injured_pack', 'native_trainee_health_rows', 'native_messages_by_bell', 'native_messages_new', 'native_member_chat',
   // App 33, and the feed's pack card after it.
   'native_academy_one_programme', 'native_feed_pack_card'] as const;
 const ADDED: readonly string[] = [...ADDED_ON, ...ADDED_OFF];
@@ -132,6 +132,7 @@ vi.mock('@/lib/supabase/server', () => ({
         select: () => q,
         eq: (c: string, v: unknown) => { tests.push((r) => r[c] === v); return q; },
         in: (c: string, v: unknown[]) => { tests.push((r) => v.includes(r[c])); return q; },
+        or: (cond: string) => { const me = cond.split('scope_id.eq.')[1]; tests.push((r) => r.scope_type !== 'athlete' || r.scope_id === me); return q; },
         maybeSingle: async () => answer(),
         then: (ok: (v: unknown) => unknown, no?: (e: unknown) => unknown) => Promise.resolve(answer()).then(ok, no),
       };

@@ -69,7 +69,7 @@ describe('JoinFlow i18n', () => {
   it('path step renders the original Hebrew copy', async () => {
     await mount('he');
     const t = text();
-    expect(t).toContain('מצטרפים למדרגות 👋');
+    expect(t).toContain('מצטרפים למדרגות');
     expect(t).toContain('מה מתאים לך? אפשר לשנות גם אחר כך');
     expect(t).toContain('המועדון');
     expect(t).toContain('אימוני קבוצה בשלישי ושישי בבוקר');
@@ -123,7 +123,7 @@ describe('JoinFlow i18n', () => {
 
   it('English carries no Hebrew on the path, details and pack steps', async () => {
     await mount('en');
-    expect(text()).toContain('Joining Madregot 👋');
+    expect(text()).toContain('Joining Madregot');
     expect(text()).not.toMatch(HEBREW);
     cleanup();
     sessionStorage.clear();

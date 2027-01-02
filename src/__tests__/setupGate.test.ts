@@ -1,17 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { missingDetails, remainingSteps, type SetupFacts } from '@/lib/setup/gate';
 
-/** The required setup (2026-10-20): install, watch, push, then only the missing details. */
-const all: SetupFacts = { installed: true, phone: true, strava: true, garmin: true, noWatch: false, push: true, birthDate: '1990-03-14', heightCm: 178, sizes: ['M', 'M', 'S', '39-42', '43'] };
+/** The required setup (2026-10-20): install, push, then only the missing details. */
+const all: SetupFacts = { installed: true, phone: true, push: true, birthDate: '1990-03-14', heightCm: 178, sizes: ['M', 'M', 'S', '39-42', '43'] };
 
 describe('what is left', () => {
   it('nothing, when everything is done', () => expect(remainingSteps(all)).toEqual([]));
-  it('in order: install, watch, push, details', () => {
-    expect(remainingSteps({ ...all, installed: false, garmin: false, push: false, heightCm: null })).toEqual(['install', 'watch', 'push', 'details']);
-  });
-  it('"I have no Garmin" passes the watch step', () => expect(remainingSteps({ ...all, garmin: false, noWatch: true })).toEqual([]));
-  it('Strava from the sign-in does not pass it — the step is Garmin', () => {
-    expect(remainingSteps({ ...all, garmin: false, strava: true })).toEqual(['watch']);
+  it('in order: install, push, details; the watch is connected inside the app', () => {
+    expect(remainingSteps({ ...all, installed: false, push: false, heightCm: null })).toEqual(['install', 'push', 'details']);
   });
   it('a computer has nothing to install and no push to grant', () => {
     expect(remainingSteps({ ...all, phone: false, installed: false, push: false })).toEqual([]);

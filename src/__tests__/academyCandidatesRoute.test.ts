@@ -232,6 +232,17 @@ it('tells the app that turning somebody down takes them off the waiting lists', 
   expect((await (await get()).json()).rejectLeavesQueue).toBe(true);
 });
 
+describe('a card the academy file opened', () => {
+  it('stays off the funnel until the person sends the form, and is then an applicant who waits', async () => {
+    resolveVerifiedCaller.mockResolvedValue({ caller: { email: 'c@x', isStaff: true, athleteId: 'coach', role: 'admin', roles: ['admin'] } });
+    const card = { email: null, phone: null, goal: null, athlete_id: null, archived_at: null, archived_reason: null, created_at: '2026-10-20T00:00:00.000Z', source: 'import' };
+    db.academy_candidates.push({ ...card, id: 'quiet', name: 'Quiet' }, { ...card, id: 'sent', name: 'Sent' });
+    db.academy_candidate_events.push({ candidate_id: 'sent', stage: 'form', occurred_at: '2027-01-01T10:30:00.000Z', recorded_by: 'academy-form' });
+    const { candidates } = await (await GET(new Request('http://t/api/academy/candidates'))).json();
+    expect(candidates.map((c: { id: string; source: string }) => [c.id, c.source])).toEqual([['sent', 'form']]);
+  });
+});
+
 describe('opening a row', () => {
   it('needs a name', async () => {
     const res = await post({ email: 'x@y.com' });
@@ -246,14 +257,14 @@ describe('opening a row', () => {
     expect(board.columns.find(c => c.spec.key === 'form')!.candidates.map(c => c.name)).toEqual(['רון לוי']);
   });
 
-  it('puts a form applicant in the intro-call column instead', async () => {
+  it('puts a form applicant in the characterization column instead', async () => {
     // The whole difference between the two doors. Getting this wrong parks every form
     // applicant in a column nobody needs to act on.
     await post({ name: 'מיכל כהן', source: 'form', formFilled: true });
     const body = await (await get()).json();
     const board = buildFunnel({ candidates: body.candidates, events: body.events, now: '2026-09-19T09:00:00Z' });
     expect(board.columns.find(c => c.spec.key === 'form')!.candidates).toEqual([]);
-    expect(board.columns.find(c => c.spec.key === 'intro_call')!.candidates.map(c => c.name)).toEqual(['מיכל כהן']);
+    expect(board.columns.find(c => c.spec.key === 'characterization')!.candidates.map(c => c.name)).toEqual(['מיכל כהן']);
   });
 
   it('normalises the email and records who is responsible for the first step', async () => {
@@ -276,7 +287,7 @@ describe('recording a step', () => {
 
     const body = await (await get()).json();
     const board = buildFunnel({ candidates: body.candidates, events: body.events, now: '2026-09-19T09:00:00Z' });
-    expect(board.columns.find(c => c.spec.key === 'characterization')!.candidates.map(c => c.name))
+    expect(board.columns.find(c => c.spec.key === 'signup')!.candidates.map(c => c.name))
       .toEqual(['דור אלון']);
     const event = (body.events as CandidateEvent[]).find(e => e.stage === 'intro_call')!;
     expect(event.note).toBe('מאוד מתלהב');
@@ -380,7 +391,7 @@ describe('a club member who came through the form', () => {
 
 describe('becoming a trainee', () => {
   it('links the athlete row without ending the funnel', async () => {
-    // Signup is step 4 of nine. The link is bookkeeping; the test, the analysis, the plan and
+    // Signup is step 3 of seven. The link is bookkeeping; the test, the analysis, the plan and
     // the standing order are all still ahead, and that is where people are lost.
     const body = await (await post({ name: 'נועה', formFilled: true })).json();
     const id = body.candidate.id;

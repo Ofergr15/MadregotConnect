@@ -27,11 +27,14 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | club board day bars `groupDayKm` + `lastWeek` (13.12) | #562 + this PR | `club-board-days.md` | `native_club_day_bars` (native-only; fields always sent) |
 | week story `highlight.biggestInWeeks` (day 13.12, 9) | #558 | `week-story-highlight.md` | none (additive) |
 | online academy (13.12, E11) | #557 | `academy-online.md` | `native_academy_online` |
+| public shelters, the red button (2.1.2027) | this PR | `shelters.md` | `shelter_button` (the route is not behind it) |
+| academy applicant: track, level, move to the club (1.1.2027) | this PR | `academy-applicant-place.md` | `native_mgmt_applicant_card` (app only) |
 | online academy staff: track + season Zoom (13.12 B5) | #568 | `academy-online.md` | `native_academy_online` |
 | choosing a trainee's track (item 165, 25.12): `academy/members` `academyTrack`, where null = nobody chose yet (in `auth/me` null = under 21); `academyTrackOff: "u21"` = nothing to choose | this PR | `academy-online.md` | `academy_track_choice` |
 | pack leader: who is new, and the welcome (Q11, 25.12) | this PR | `packs-newcomers.md` | `pack_leader_welcome` |
 | who may manage the club's packs, and a pack's goal line (160, 168, 28.12, staff) | this PR | `packs-manage.md` | `pack_manage_right`, `academy_manages_club_packs` |
 | packs 1-3 and the academy's levels on one page, the staff's goal line, a move without a message, the watch after a move (160, 28.12, staff) | this PR | `packs-both.md` | `packs_both`, `academy_sees_club_injured` (app: `native_packs_both`) |
+| the academy's own packs: a coach or whoever runs the academy opens one and puts people in it (1.1, staff) | this PR | `academy-packs.md` | `academy_open_packs` (app: inside `native_packs_both`) |
 | pack-leader assign (13.12, staff) | #559 | `packs-leader-assign.md` | `pack_leader_status` |
 | pack-leader list GET (13.12 B9, staff) | this PR | `packs-leader-assign.md` | `pack_leader_status` |
 | week suggestion (12, option a) | this PR | `coach-week-suggestion.md` | `ai_week_suggest` |

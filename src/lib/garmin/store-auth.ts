@@ -131,7 +131,7 @@ export async function storeGarminAuth(
     })
     .eq('id', target.athleteId)
     .or(NOT_REMOVED)
-    .select('id');
+    .select('id, status');
   if (error) {
     console.error('Garmin credential save failed:', errorCode(error));
     return { ok: false };

@@ -34,17 +34,16 @@ describe('journey-ui copy', () => {
     expect(out).not.toMatch(/[\u0590-\u05FF]/);
   });
 
-  it('drops the install step on a computer and shifts the count past it', () => {
-    const out = html('en', <JourneyTracker done={3} computer />);
+  it('drops the install step on a computer', () => {
+    const out = html('en', <JourneyTracker done={2} computer />);
     expect(out).not.toContain('Install');
     expect(out).toContain('aria-label="Step 3 of 3"');
   });
 
-  it('draws a skipped install step neutral in either locale', () => {
-    for (const locale of ['he', 'en'] as const) {
-      const out = html(locale, <JourneyTracker done={3} installSkipped />);
-      expect(out).toContain('>–</span>');
-    }
+  it('the sign-in comes before the install, and is the step after the approval', () => {
+    const out = html('en', <JourneyTracker done={2} />);
+    expect(out.indexOf('Sign in')).toBeLessThan(out.indexOf('Install'));
+    expect(out.match(/aria-current="step".*?<\/li>/)?.[0]).toContain('Sign in');
   });
 
   it('passes another journey\'s labels through untranslated', () => {
