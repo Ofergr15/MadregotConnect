@@ -4,15 +4,29 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { resolveRaceSeat } from '@/lib/packs/race-access-server';
 import { parseRaceBody, toRace, type RaceRow } from '@/lib/packs/races';
 import { internalErrorBody } from '@/lib/api-error';
-import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
 const RACE_COLS = 'id, athlete_id, name, race_date, distance_m, goal_sec, created_by, coach_seen_at';
+const RACE_COLS_EMOJI = `${RACE_COLS}, emoji`;
+
+// With the emoji, and without it while migration 472 is not in.
+async function withEmoji<R extends { error: unknown }>(run: (cols: string) => PromiseLike<R>): Promise<R> {
+  const named = await run(RACE_COLS_EMOJI);
+  return isMissingColumn(named.error, 'emoji') ? run(RACE_COLS) : named;
+}
+
+// What a save writes: without the column, the race is saved and its emoji is not.
+function columns(row: Record<string, unknown>, cols: string): Record<string, unknown> {
+  if (cols !== RACE_COLS) return row;
+  const { emoji: _emoji, ...rest } = row;
+  return rest;
+}
 
 /**
- * /api/academy/my-races — an athlete's own races (migration 217).
+ * /api/academy/my-races — an athlete's own races (migration 217), each with an emoji of theirs (472).
  *
  * Gate: `mayActFor`, narrowed — the athlete themselves, a coach of THAT athlete
  * (academy_trainee_coaches), or the academy manager seat. Any other coach is refused even
@@ -31,10 +45,10 @@ async function gate(request: Request, athleteParam: string | null) {
 
 async function ownRace(db: ReturnType<typeof createServerClient>, id: string | null) {
   if (!id) return null;
-  const { data, error } = await db.from('athlete_races').select(RACE_COLS).eq('id', id).maybeSingle();
+  const { data, error } = await withEmoji((cols) => db.from('athlete_races').select(cols).eq('id', id).maybeSingle());
   // Not read is not "not found".
   if (error && !isSchemaMissing(error)) throw error;
-  return (data as RaceRow | null) ?? null;
+  return (data as unknown as RaceRow | null) ?? null;
 }
 
 export async function GET(request: Request) {
@@ -42,12 +56,12 @@ export async function GET(request: Request) {
     const g = await gate(request, new URL(request.url).searchParams.get('athlete'));
     if (g.denied) return g.denied;
     const { db, athleteId, seat, caller } = g;
-    const { data, error } = await db.from('athlete_races').select(RACE_COLS)
-      .eq('athlete_id', athleteId).order('race_date', { ascending: true });
+    const { data, error } = await withEmoji((cols) => db.from('athlete_races').select(cols)
+      .eq('athlete_id', athleteId).order('race_date', { ascending: true }));
     // Only a missing table is "not here yet"; a read that failed is an error, not "no races".
     if (error && !isSchemaMissing(error)) throw error;
     if (error) return NextResponse.json({ races: [], migrationPending: true });
-    const rows = (data || []) as RaceRow[];
+    const rows = (data || []) as unknown as RaceRow[];
     const ids = rows.map((r) => r.id);
     const { data: plans, error: plansError } = ids.length
       ? await db.from('race_plans').select('race_id').in('race_id', ids) : { data: [], error: null };
@@ -74,11 +88,11 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => ({}));
     const parsed = parseRaceBody(body, false);
     if (!parsed.ok) return NextResponse.json({ error: `invalid ${parsed.field}`, field: parsed.field }, { status: 400 });
-    const { data, error } = await g.db.from('athlete_races')
-      .insert({ ...parsed.row, athlete_id: g.athleteId, created_by: g.caller.athleteId })
-      .select(RACE_COLS).single();
+    const { data, error } = await withEmoji((cols) => g.db.from('athlete_races')
+      .insert({ ...columns(parsed.row, cols), athlete_id: g.athleteId, created_by: g.caller.athleteId })
+      .select(cols).single());
     if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
-    return NextResponse.json({ race: toRace(data as RaceRow, false) }, { status: 201 });
+    return NextResponse.json({ race: toRace(data as unknown as RaceRow, false) }, { status: 201 });
   } catch (err: any) {
     console.error('POST /api/academy/my-races error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
@@ -102,12 +116,12 @@ export async function PATCH(request: Request) {
     if (g.denied) return g.denied;
     const parsed = parseRaceBody(await request.json().catch(() => ({})), true);
     if (!parsed.ok) return NextResponse.json({ error: `invalid ${parsed.field}`, field: parsed.field }, { status: 400 });
-    const { data, error } = await g.db.from('athlete_races')
-      .update({ ...parsed.row, updated_at: new Date().toISOString() }).eq('id', g.race.id).select(RACE_COLS).single();
+    const { data, error } = await withEmoji((cols) => g.db.from('athlete_races')
+      .update({ ...columns(parsed.row, cols), updated_at: new Date().toISOString() }).eq('id', g.race.id).select(cols).single());
     if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     const { data: plan, error: planError } = await g.db.from('race_plans').select('race_id').eq('race_id', g.race.id).maybeSingle();
     // Saved either way; `hasPlan: false` is not an answer when the plan was not read.
-    return NextResponse.json({ race: toRace(data as RaceRow, !!plan), ...(planError && !isSchemaMissing(planError) ? { plansUnread: true } : {}) });
+    return NextResponse.json({ race: toRace(data as unknown as RaceRow, !!plan), ...(planError && !isSchemaMissing(planError) ? { plansUnread: true } : {}) });
   } catch (err: any) {
     console.error('PATCH /api/academy/my-races error:', errorCode(err));
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });

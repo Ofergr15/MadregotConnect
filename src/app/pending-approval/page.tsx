@@ -10,7 +10,7 @@ import ClaimExistingAccount from '@/components/ClaimExistingAccount';
 import { InstallStepProvider } from '@/components/onboarding/InstallStepProvider';
 import { useIsComputer } from '@/lib/install/use-computer';
 import {
-  JOURNEY, JourneyCard, JourneyHero, JourneyRow, JourneyScreen, JourneyTracker,
+  JOURNEY, JourneyCard, JourneyHero, JourneyScreen, JourneyTracker,
 } from '@/components/onboarding/journey-ui';
 import { ApprovalEmailSent, ApprovalEmailStep, useApprovalContact } from '@/components/onboarding/ApprovalEmailStep';
 import { SignupPendingWords } from '@/components/onboarding/SignupPendingWords';
@@ -190,11 +190,10 @@ function PendingApproval() {
         </p>
         {!lettingIn && <SignupPendingWords />}
 
-        {/* The push offer lives in the page, above the watch row, so it covers
-            nothing; it renders nothing once this device is subscribed. */}
-        <JourneyCard>
+        {/* The push offer lives in the page, so it covers nothing; the card goes
+            with it once this device is subscribed. No watch here: it is connected inside. */}
+        <JourneyCard className="empty:hidden">
           <ApprovalPushOptIn inline />
-          <JourneyRow icon="⌚" title={t('pendingWatchTitle')} sub={t('pendingWatchSub')} />
         </JourneyCard>
 
         {footer}

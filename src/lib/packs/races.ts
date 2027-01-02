@@ -3,21 +3,30 @@
 export interface RaceRow {
   id: string; athlete_id: string; name: string; race_date: string; distance_m: number;
   goal_sec: number | null; created_by: string | null; coach_seen_at: string | null;
+  /** Migration 472; absent before it. */
+  emoji?: string | null;
 }
 export interface Race {
   id: string; athleteId: string; name: string; date: string; distanceM: number;
-  goalSec: number | null; createdBy: string | null; coachSeenAt: string | null; hasPlan: boolean;
+  goalSec: number | null; createdBy: string | null; coachSeenAt: string | null; hasPlan: boolean; emoji: string | null;
 }
 
 export function toRace(r: RaceRow, hasPlan: boolean): Race {
   return {
     id: r.id, athleteId: r.athlete_id, name: r.name, date: r.race_date, distanceM: r.distance_m,
-    goalSec: r.goal_sec, createdBy: r.created_by, coachSeenAt: r.coach_seen_at, hasPlan,
+    goalSec: r.goal_sec, createdBy: r.created_by, coachSeenAt: r.coach_seen_at, hasPlan, emoji: r.emoji ?? null,
   };
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const posInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v > 0;
+
+/** One picture and nothing else: a pictograph (joined ones and skin tones included) or a flag. */
+export function isOneEmoji(v: unknown): v is string {
+  if (typeof v !== 'string' || !v || v.length > 32) return false;
+  if ([...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(v)].length !== 1) return false;
+  return new RegExp('^(\\p{Regional_Indicator}{2}|\\p{Extended_Pictographic})', 'u').test(v);
+}
 
 /** POST (all required) or PATCH (partial) body → DB columns, or an error field. */
 export function parseRaceBody(b: any, partial: boolean): { ok: true; row: Record<string, unknown> } | { ok: false; field: string } {
@@ -39,6 +48,11 @@ export function parseRaceBody(b: any, partial: boolean): { ok: true; row: Record
     if (b.goalSec !== null && !posInt(b.goalSec)) return { ok: false, field: 'goalSec' };
     row.goal_sec = b.goalSec;
   } else if (!partial) row.goal_sec = null;
+  // Optional, and null takes it off. Not named = not touched, as an older app sends it.
+  if (b?.emoji !== undefined) {
+    if (b.emoji !== null && !isOneEmoji(b.emoji)) return { ok: false, field: 'emoji' };
+    row.emoji = b.emoji;
+  }
   return { ok: true, row };
 }
 

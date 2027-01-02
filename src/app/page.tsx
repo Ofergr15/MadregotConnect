@@ -1,49 +1,19 @@
 'use client';
-import { PasswordInput } from '@/components/ui/PasswordInput';
-import { postLoginPath } from '@/lib/auth/landing';
 
-import { useEffect, useState } from 'react';
-import { israelToday } from '@/lib/utils';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Trophy, Users, Zap, Heart, Camera, Loader2, Shield, Route, Activity, Clock } from 'lucide-react';
-import { useTranslations, useLocale } from 'next-intl';
 import { getSupabase } from '@/lib/supabase/client';
 import { loginErrorText, type LoginErrorText } from '@/lib/auth/login-error';
-import { LocaleSwitcher } from '@/components/LocaleSwitcher';
-import { Figure } from '@/components/Figure';
-import { Sheet, Button, LoadingBlock, BigStat } from '@/components/ui';
+import { LoadingBlock } from '@/components/ui';
 import { EmailCodeSheet } from '@/components/auth/EmailCodeSheet';
+import { AccountChoice } from '@/components/auth/AccountChoice';
 import { consumeSigninFlag } from '@/lib/auth/login-link';
+import { pageOpenedByLink } from '@/lib/install/opened-by-link';
 import { InstallGuide } from '@/components/install/InstallGuide';
 import { usePreviewOnboardingV2 } from '@/lib/install/v2';
 import { detectInstallPlatform } from '@/lib/install/platform';
-import { PrimaryButton, SecondaryButton } from '@/components/onboarding/journey-ui';
+import { useAppDownload } from '@/lib/install/app-download';
 import { NewHome } from '@/components/landing/NewHome';
-import { normalizePublicStats, type PublicStats } from '@/lib/public-stats';
-
-function fmtMonthYear(dateStr: string | undefined, locale: string): string {
-  if (!dateStr) return '';
-  return new Date(`${dateStr}T12:00:00Z`).toLocaleDateString(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' });
-}
-function fmtDate(dateStr: string | null | undefined, locale: string): string {
-  if (!dateStr) return '';
-  return new Date(`${dateStr}T12:00:00Z`).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-}
-
-function fmtTime(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  const whole = Math.floor(s);
-  const frac = s - whole;
-  const fracStr = frac > 0 ? frac.toFixed(2).slice(1).replace(/0+$/, '').replace(/\.$/, '') : '';
-  return `${m}:${whole.toString().padStart(2, '0')}${fracStr}`;
-}
-function fmtNum(n: number, locale: string): string {
-  return n.toLocaleString(locale);
-}
-
-// /register reads `?onb=v2` (lib/install/v2) — the new joining journey.
-const JOIN_HREF = '/register?onb=v2';
 
 /** Any trace of a member on this browser: our identity keys, or Supabase's own session. */
 function hasBeenSignedIn(): boolean {
@@ -56,14 +26,16 @@ function hasBeenSignedIn(): boolean {
 
 export default function HomePage() {
   const router = useRouter();
-  const t = useTranslations('home');
-  const tc = useTranslations('common');
-  const th = useTranslations('header');
-  const locale = useLocale();
   const [checking, setChecking] = useState(true);
-  const [showAdminLogin, setShowAdminLogin] = useState(false);
   // "No Strava? A code by email" (lib/auth/email-code): the way in for a member without Strava.
   const [showEmailCode, setShowEmailCode] = useState(false);
+  // The installed site, opened by a sign-in link while somebody is signed in: they choose, instead
+  // of landing in that person's feed with a sign-out to look for first.
+  const askedToSignIn = useRef(false);
+  const [signedInAs, setSignedInAs] = useState<string | null>(null);
+  // The installed site, opened by a link to the site's address: the club's page, signed in or not.
+  // `club` until they tap the sign-in, which is also a signed-in member's one tap to the feed.
+  const [byLink, setByLink] = useState<'club' | 'entered' | 'no' | null>(null);
   // Sign-in is email + code only (2026-11-25): every "כניסה" opens EmailCodeSheet.
   // Strava/Google are no longer sign-in buttons; their routes still serve deep links.
   // /login forwards here with ?signin=1 (lib/auth/login-link) so direct sign-in links open the sheet.
@@ -71,23 +43,18 @@ export default function HomePage() {
     const { open, rest } = consumeSigninFlag(window.location.search);
     if (!open) return;
     setShowEmailCode(true);
+    askedToSignIn.current = detectInstallPlatform() === 'standalone';
     window.history.replaceState({}, '', rest);
   }, []);
   const v2 = usePreviewOnboardingV2();
   const [installFirst, setInstallFirst] = useState(false);
   const [browserEscape, setBrowserEscape] = useState(false);
+  // Once the iPhone app can be downloaded nobody is held to put the website on the home screen first: null = there is no link.
+  const realApp = useAppDownload(installFirst);
   useEffect(() => {
     const p = detectInstallPlatform();
     setInstallFirst(v2 && (p === 'ios-safari' || p === 'ios-safari-26' || p === 'ios-safari-compact' || p === 'ios-inapp'));
   }, [v2]);
-  const [adminEmail, setAdminEmail] = useState('');
-  const [adminPassword, setAdminPassword] = useState('');
-  const [adminLoading, setAdminLoading] = useState(false);
-  const [adminError, setAdminError] = useState('');
-  const [stats, setStats] = useState<PublicStats | null>(null);
-  // The page is built once: the year is read in the browser, or it stays the year of the build.
-  const [year, setYear] = useState('2026');
-  useEffect(() => setYear(israelToday().slice(0, 4)), []);
 
   // /auth/resolve and the Strava callback both bounce failures back here as
   // ?strava=error&reason=... — previously never read at all, so a failed
@@ -108,7 +75,10 @@ export default function HomePage() {
   };
   // The installed app is for members: it opens on the sign-in itself.
   useEffect(() => {
-    if (detectInstallPlatform() === 'standalone') setShowEmailCode(true);
+    const standalone = detectInstallPlatform() === 'standalone';
+    const link = pageOpenedByLink(standalone);
+    setByLink(link ? 'club' : 'no');
+    if (standalone && !link) setShowEmailCode(true);
   }, []);
 
   // A member who is already in the app must never be shown the login screen.
@@ -125,6 +95,8 @@ export default function HomePage() {
   // null when this browser genuinely never logged in, which is the only case
   // that should see the marketing page.
   useEffect(() => {
+    if (byLink === null) return;
+    if (byLink === 'club') { setChecking(false); return; }
     let cancelled = false;
     let running = false;
     // Once the device cookie has come back empty, it will stay empty until a
@@ -171,6 +143,12 @@ export default function HomePage() {
       }
     };
 
+    const goIn = () => {
+      if (!askedToSignIn.current) return router.replace('/auth/resolve');
+      setSignedInAs(localStorage.getItem('athlete_name') || '');
+      setChecking(false);
+    };
+
     const settle = async () => {
       if (running || cancelled) return;
       running = true;
@@ -180,7 +158,7 @@ export default function HomePage() {
         } = await supabase.auth.getSession();
         if (cancelled) return;
         if (session) {
-          router.replace('/auth/resolve');
+          goIn();
           return;
         }
         if (await claimPendingLogin()) {
@@ -195,8 +173,10 @@ export default function HomePage() {
         const token = await trySilentReauth();
         if (cancelled) return;
         if (token) {
-          router.replace('/auth/resolve');
+          goIn();
         } else {
+          // Nobody is signed in: whoever signs in from here on is the one who asked.
+          askedToSignIn.current = false;
           reauthFailed = true;
           setChecking(false);
         }
@@ -222,56 +202,7 @@ export default function HomePage() {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
     };
-  }, [router]);
-
-  useEffect(() => {
-    fetch('/api/public/stats')
-      .then(r => r.ok ? r.json() : null)
-      .then(d => { const s = normalizePublicStats(d); if (s) setStats(s); })
-      .catch(() => {});
-  }, []);
-
-  const handleAdminLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAdminLoading(true);
-    setAdminError('');
-    try {
-      const res = await fetch('/api/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: adminEmail, password: adminPassword }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || data.error || 'Login failed');
-      // Adopt the real Supabase session the route just minted, so bearer-gated
-      // routes work from the password login too (see /api/admin/login).
-      if (data.session?.access_token && data.session?.refresh_token) {
-        await getSupabase().auth.setSession({
-          access_token: data.session.access_token,
-          refresh_token: data.session.refresh_token,
-        });
-      }
-      localStorage.setItem('coach_email', data.email);
-      localStorage.setItem('admin_session', 'true');
-      if (data.athleteId) {
-        localStorage.setItem('athlete_id', data.athleteId);
-        localStorage.setItem('athlete_name', data.name || '');
-        localStorage.setItem('athlete_email', data.email);
-        if (data.groupId) localStorage.setItem('athlete_group_id', data.groupId);
-        else localStorage.removeItem('athlete_group_id');
-      } else {
-        localStorage.removeItem('athlete_id');
-        localStorage.removeItem('athlete_name');
-        localStorage.removeItem('athlete_email');
-        localStorage.removeItem('athlete_group_id');
-      }
-      router.push(postLoginPath({ role: data.role, groupId: data.groupId }));
-    } catch (err: any) {
-      setAdminError(err.message);
-    } finally {
-      setAdminLoading(false);
-    }
-  };
+  }, [router, byLink]);
 
   // Onboarding v2, install first: on an iPhone browser this page IS the install
   // guide — the login a member makes in Safari would not carry into the app on
@@ -283,7 +214,7 @@ export default function HomePage() {
   // newcomer arrives to register, and holding a full-screen install guide in front
   // of someone who hasn't joined yet blocks the "מצטרפים למועדון" button
   // (integration of the 2026-10-10 journey pass).
-  if (!checking && installFirst && showEmailCode && !browserEscape) {
+  if (!checking && installFirst && realApp === null && showEmailCode && !browserEscape) {
     return <InstallGuide canPrompt={false} onLater={() => {}} blocking onEscape={() => setBrowserEscape(true)} />;
   }
 
@@ -292,453 +223,20 @@ export default function HomePage() {
       // The "do we already have a session?" frame, so it's part of the cold-open
       // sequence and follows AppSplash's monochrome, not the brand ring the rest
       // of this page's loading states use.
-      <div className="min-h-viewport bg-[#f0f0f0] flex items-center justify-center">
+      <div className="min-h-viewport bg-[#F6F5F1] flex items-center justify-center">
         <LoadingBlock tone="ink" />
       </div>
     );
   }
 
+  if (signedInAs !== null) return <AccountChoice name={signedInAs} next="/?signin=1" onStay={() => router.replace('/auth/resolve')} />;
+
   // The sign-in takes the whole page. A failed one opens it with its reason.
   if (showEmailCode || resolveError) return <EmailCodeSheet open onOpenChange={onSheet} notice={resolveError} />;
 
-  // A visitor on the website gets the club's landing page. The installed app keeps the page below.
-  if (detectInstallPlatform() !== 'standalone') {
-    return (
-      <NewHome onSignIn={() => setShowEmailCode(true)} />
-    );
-  }
-
-  const hasBandData = !!stats && (stats.totalKm > 0 || stats.workouts > 0 || stats.totalHours > 0);
-
+  // Everybody else gets the club's landing page. An installed site opens on the sign-in above, and
+  // "back" from it, or a link opened in it (byLink), leads here too: there is no second landing page.
   return (
-    <div className="min-h-viewport bg-[#f0f0f0] text-ink-900">
-      {/* Hero Section */}
-      <section className="relative flex flex-col overflow-hidden">
-        {/* Decorative brand glow */}
-        <div className="pointer-events-none absolute -top-40 end-[-10%] h-[520px] w-[520px] rounded-full bg-brand-600/10 blur-3xl" aria-hidden="true"></div>
-        <div className="pointer-events-none absolute top-1/3 start-[-15%] h-[420px] w-[420px] rounded-full bg-brand-600/5 blur-3xl" aria-hidden="true"></div>
-
-        {/* Nav — sticky glass bar, safe-area aware */}
-        <nav className="sticky top-0 z-40 safe-top safe-inline-start safe-inline-end bg-[#f0f0f0]/80 backdrop-blur-md border-b border-black/5">
-          <div className="flex items-center justify-between px-4 sm:px-8 lg:px-20 h-16">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl bg-brand-600 shadow-lg shadow-brand-600/25">
-                <img src="/images/logo-white.png" alt="Madregot After 2KM" className="h-6 w-6 sm:h-7 sm:w-7 object-contain" />
-              </span>
-              <div className="flex flex-col leading-none">
-                <span className="text-sm sm:text-base font-black uppercase tracking-tight rtl:tracking-normal">{t('madregot')}</span>
-                {/* 11px, up from 9. It wraps to two lines ("מועדון ריצה" / "AFTER 2KM") as it
-                    always did — at 375 this bar also holds the Strava button and the locale
-                    switch, and forcing one line pushes the button off the screen. The
-                    tracking came down from 0.14em, which at 11px broke it into four rows. */}
-                <span className="text-xs font-semibold uppercase tracking-[0.02em] rtl:tracking-normal text-ink-400 mt-0.5">{t('after2km')}</span>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <LocaleSwitcher />
-              <button
-                type="button"
-                onClick={() => setShowEmailCode(true)}
-                className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full border border-black/10 bg-white px-4 text-sm font-bold text-ink-900 transition active:scale-[0.98] sm:px-5"
-              >
-                {t('signIn')}
-              </button>
-            </div>
-          </div>
-        </nav>
-
-        {/* Admin Login Sheet (triggered from footer) */}
-        <Sheet open={showAdminLogin} onOpenChange={setShowAdminLogin} title={th('adminLogin')}>
-          <form onSubmit={handleAdminLogin} className="space-y-3 pb-2">
-            <input
-              type="email"
-              value={adminEmail}
-              onChange={e => setAdminEmail(e.target.value)}
-              className="w-full min-h-[44px] bg-page/50 border border-page/50 rounded-xl px-3 py-2.5 text-base text-ink-700 placeholder-ink-400 focus:outline-none focus:border-brand-600/50"
-              placeholder="admin@madregot.club"
-              required
-            />
-            <PasswordInput
-              autoComplete="current-password"
-              value={adminPassword}
-              onChange={e => setAdminPassword(e.target.value)}
-              className="w-full min-h-[44px] bg-page/50 border border-page/50 rounded-xl px-3 py-2.5 text-base text-ink-700 placeholder-ink-400 focus:outline-none focus:border-brand-600/50"
-              placeholder={th('password')}
-              required
-            />
-            {adminError && (
-              <p className="text-xs text-accent-red">{adminError}</p>
-            )}
-            <Button type="submit" variant="primary" size="lg" className="w-full" disabled={adminLoading}>
-              {adminLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Shield className="h-4 w-4" />}
-              {adminLoading ? tc('signingIn') : th('signInAsAdmin')}
-            </Button>
-          </form>
-        </Sheet>
-
-        {/* Mobile Hero Image */}
-        <div className="lg:hidden px-4 sm:px-8 pt-3 pb-3 relative z-10">
-          <Figure
-            src="/images/hero-running.jpg"
-            alt={t('heroAlt')}
-            ratio="aspect-[16/9]"
-            priority
-            className="rounded-3xl shadow-xl ring-1 ring-black/5"
-          />
-        </div>
-
-        {/* Hero Content */}
-        <div className="relative z-10 flex-1 flex items-center px-4 sm:px-8 lg:px-20 py-4 lg:py-0 lg:min-h-[74vh]">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-20 items-center w-full max-w-7xl mx-auto">
-            {/* Text */}
-            <div className="min-w-0">
-              {/* text-brand-700: brand-600 on this 10% pill over the hero glow measured 4.44:1 (axe, task 68). */}
-              <div className="inline-flex items-center gap-2 rounded-full bg-brand-600/10 text-brand-700 px-3.5 py-1.5 mb-4 sm:mb-8">
-                <span className="h-1.5 w-1.5 rounded-full bg-brand-600"></span>
-                <span className="text-[13px] sm:text-sm font-black uppercase tracking-[0.18em] rtl:tracking-normal">{t('after2km')}</span>
-              </div>
-              <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-black uppercase leading-[0.9] tracking-tight rtl:tracking-normal text-brand-600 break-words hyphens-none">
-                {t('redefining')}<br />
-                {t('running')}<br />
-                {t('culture')}
-              </h1>
-              <div className="w-12 sm:w-16 h-1.5 bg-brand-600 mt-4 sm:mt-8 mb-3 sm:mb-6 rounded-full"></div>
-              <p className="text-lg sm:text-xl md:text-2xl text-ink-900 font-light leading-relaxed">
-                {t('connectingRunners')}<br />
-                {t('buildingCommunity')}
-              </p>
-              {/* Joining is the main action; sign-in is the quiet second line. */}
-              <div className="flex flex-col gap-1 mt-6 sm:mt-10 sm:max-w-sm">
-                <PrimaryButton href={JOIN_HREF}>{t('joinClub')}</PrimaryButton>
-                <SecondaryButton onClick={() => setShowEmailCode(true)}>{t('alreadyMember')}</SecondaryButton>
-              </div>
-            </div>
-
-            {/* Visual (desktop only) */}
-            <div className="relative hidden lg:block">
-              <div className="absolute -inset-4 rounded-[2rem] bg-brand-600/10 blur-2xl" aria-hidden="true"></div>
-              <Figure
-                src="/images/hero-running.jpg"
-                alt={t('heroAlt')}
-                ratio="aspect-[3/4]"
-                className="relative rounded-[2rem] shadow-2xl ring-1 ring-black/5"
-              />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Live stats band + top-3 podium (only when we have real data) */}
-      {stats && (hasBandData || stats.topResults.length > 0) && (
-        <section className="px-4 sm:px-8 lg:px-20 pb-4 sm:pb-6 -mt-2">
-          <div className="max-w-7xl mx-auto">
-            {hasBandData && (
-              <>
-              {stats.since && (
-                <p className="text-center text-[13px] sm:text-sm font-bold uppercase tracking-[0.18em] rtl:tracking-normal text-ink-400 mb-3 sm:mb-4">
-                  {/* The club dates from 2022; these totals only count what the app measured (#24). */}
-                  {t.rich('trackedInAppSince', { date: fmtMonthYear(stats.since, locale), d: (c) => <bdi>{c}</bdi> })}
-                </p>
-              )}
-              <div className="grid grid-cols-3 gap-2 sm:gap-6">
-                <div className="group bg-white rounded-2xl sm:rounded-3xl border border-page p-3 sm:p-8 text-center shadow-sm transition-all sm:hover:-translate-y-1 sm:hover:shadow-lg">
-                  <div className="mx-auto mb-2 sm:mb-4 flex h-8 w-8 sm:h-14 sm:w-14 items-center justify-center rounded-xl sm:rounded-2xl bg-brand-600/10 text-brand-600">
-                    <Route className="h-4 w-4 sm:h-7 sm:w-7" />
-                  </div>
-                  <BigStat
-                    value={<span dir="ltr">{fmtNum(stats.totalKm, locale)}</span>}
-                    label={t('statKm')}
-                    valueClassName="text-2xl sm:text-5xl text-brand-600"
-                  />
-                </div>
-                <div className="group bg-white rounded-2xl sm:rounded-3xl border border-page p-3 sm:p-8 text-center shadow-sm transition-all sm:hover:-translate-y-1 sm:hover:shadow-lg">
-                  <div className="mx-auto mb-2 sm:mb-4 flex h-8 w-8 sm:h-14 sm:w-14 items-center justify-center rounded-xl sm:rounded-2xl bg-brand-600/10 text-brand-600">
-                    <Activity className="h-4 w-4 sm:h-7 sm:w-7" />
-                  </div>
-                  <BigStat
-                    value={<span dir="ltr">{fmtNum(stats.workouts, locale)}</span>}
-                    label={t('statWorkouts')}
-                    valueClassName="text-2xl sm:text-5xl text-brand-600"
-                  />
-                </div>
-                <div className="group bg-white rounded-2xl sm:rounded-3xl border border-page p-3 sm:p-8 text-center shadow-sm transition-all sm:hover:-translate-y-1 sm:hover:shadow-lg">
-                  <div className="mx-auto mb-2 sm:mb-4 flex h-8 w-8 sm:h-14 sm:w-14 items-center justify-center rounded-xl sm:rounded-2xl bg-brand-600/10 text-brand-600">
-                    <Clock className="h-4 w-4 sm:h-7 sm:w-7" />
-                  </div>
-                  <BigStat
-                    value={<span dir="ltr">{fmtNum(stats.totalHours, locale)}</span>}
-                    label={t('statHours')}
-                    valueClassName="text-2xl sm:text-5xl text-brand-600"
-                  />
-                </div>
-              </div>
-              </>
-            )}
-
-            {stats.topResults.length > 0 && (
-              <div className="bg-white rounded-3xl border border-page shadow-sm p-6 sm:p-10 mt-3 sm:mt-6">
-                <div className="flex flex-col items-center gap-1 mb-5 sm:mb-10">
-                  <div className="flex items-center gap-2">
-                    <Trophy className="h-5 w-5 text-brand-600" />
-                    <h3 className="text-lg sm:text-2xl font-black uppercase tracking-tight rtl:tracking-normal text-ink-900">
-                      {stats.topResults[0].test} — {t('topThree')}
-                    </h3>
-                  </div>
-                  {stats.testDate && (
-                    <span className="text-[13px] sm:text-sm font-semibold text-ink-400">{fmtDate(stats.testDate, locale)}</span>
-                  )}
-                </div>
-                <div className="flex items-end justify-center gap-3 sm:gap-8">
-                  {/* 2nd place */}
-                  {stats.topResults.length >= 2 && (
-                    <div className="flex flex-1 max-w-[104px] flex-col items-center">
-                      <span className="mb-2 text-sm sm:text-lg font-black tabular-nums text-ink-400">{fmtTime(stats.topResults[1].timeSeconds)}</span>
-                      <div className="flex w-full items-start justify-center rounded-t-2xl bg-gradient-to-b from-page to-ink-300 pt-3 shadow-inner" style={{ height: '96px' }}>
-                        <span className="text-lg font-black text-ink-700/90">2</span>
-                      </div>
-                      {stats.topResults[1].name && (
-                        <span className="mt-3 max-w-full truncate text-xs sm:text-sm font-bold text-ink-900" dir="auto">{stats.topResults[1].name.split(' ')[0]}</span>
-                      )}
-                    </div>
-                  )}
-                  {/* 1st place */}
-                  {stats.topResults.length >= 1 && (
-                    <div className="flex flex-1 max-w-[104px] flex-col items-center">
-                      <span className="mb-0.5 text-xl sm:text-2xl leading-none">👑</span>
-                      <span className="mb-2 text-base sm:text-2xl font-black tabular-nums text-brand-600">{fmtTime(stats.topResults[0].timeSeconds)}</span>
-                      {/* Gold: the brightest step on the podium. Band 3 lightened
-                          rather than a token pair, because the designer's palette
-                          has exactly one orange — and 1st and 3rd both collapsing
-                          onto it is how gold and bronze became the same step. */}
-                      <div className="flex w-full items-start justify-center rounded-t-2xl bg-gradient-to-b from-[#FF8A4D] to-[#FF5315] pt-3 shadow-md" style={{ height: '140px' }}>
-                        <span className="text-xl font-black text-ink-700">1</span>
-                      </div>
-                      {stats.topResults[0].name && (
-                        <span className="mt-3 max-w-full truncate text-sm sm:text-base font-black text-ink-900" dir="auto">{stats.topResults[0].name.split(' ')[0]}</span>
-                      )}
-                    </div>
-                  )}
-                  {/* 3rd place */}
-                  {stats.topResults.length >= 3 && (
-                    <div className="flex flex-1 max-w-[104px] flex-col items-center">
-                      <span className="mb-2 text-sm sm:text-lg font-black tabular-nums text-[#C43C0B]">{fmtTime(stats.topResults[2].timeSeconds)}</span>
-                      {/* Bronze: band 3 darkened, so the podium still reads
-                          gold / silver / bronze at a glance. White numeral —
-                          ink on this deep burnt orange is only 2.6:1. */}
-                      <div className="flex w-full items-start justify-center rounded-t-2xl bg-gradient-to-b from-[#C43C0B] to-[#9E3009] pt-3 shadow-inner" style={{ height: '68px' }}>
-                        <span className="text-lg font-black text-white/95">3</span>
-                      </div>
-                      {stats.topResults[2].name && (
-                        <span className="mt-3 max-w-full truncate text-xs sm:text-sm font-bold text-ink-900" dir="auto">{stats.topResults[2].name.split(' ')[0]}</span>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* Who We Are */}
-      <section className="py-12 lg:py-32 px-4 sm:px-8 lg:px-20">
-        <div className="max-w-7xl mx-auto">
-          <h2 className="text-3xl sm:text-5xl md:text-6xl lg:text-8xl font-black uppercase leading-[0.9] tracking-tight rtl:tracking-normal text-brand-600 mb-4 lg:mb-8">
-            {t('whoWeAre')}{' '}<br className="hidden lg:block" />{t('weAre')}
-          </h2>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-16 mt-6 lg:mt-12 items-center">
-            <div>
-              <h3 className="text-2xl sm:text-3xl font-bold text-ink-900 mb-3 lg:mb-6">
-                {t('fromTwoRunners')}
-              </h3>
-              <div className="w-16 h-1.5 bg-brand-600 mb-4 lg:mb-8 rounded-full"></div>
-              <p className="text-lg text-ink-400 leading-relaxed mb-3 lg:mb-6">
-                {t('foundedDescription1')}
-              </p>
-              <p className="text-lg text-ink-400 leading-relaxed">
-                {t('foundedDescription2')}
-              </p>
-            </div>
-            <div className="space-y-4">
-              <Figure src="/images/team-race.jpg" alt={t('teamRaceAlt')} ratio="aspect-[16/9]" className="rounded-3xl shadow-lg ring-1 ring-black/5" imgClassName="motion-safe:transition-transform motion-safe:duration-500 sm:hover:scale-105" />
-              <div className="grid grid-cols-2 gap-4">
-                <Figure src="/images/team-group.jpg" alt={t('teamGroupAlt')} ratio="aspect-[3/4]" className="rounded-3xl shadow-lg ring-1 ring-black/5" imgClassName="motion-safe:transition-transform motion-safe:duration-500 sm:hover:scale-105" />
-                <Figure src="/images/runners-group.jpg" alt={t('runnersGroupAlt')} ratio="aspect-[3/4]" className="rounded-3xl shadow-lg ring-1 ring-black/5" imgClassName="motion-safe:transition-transform motion-safe:duration-500 sm:hover:scale-105" />
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Journey Timeline */}
-      <section className="py-12 lg:py-32 px-4 sm:px-8 lg:px-20 bg-white">
-        <div className="max-w-7xl mx-auto">
-          <h2 className="text-3xl sm:text-5xl md:text-7xl font-black uppercase leading-[0.9] tracking-tight rtl:tracking-normal text-brand-600 mb-8 lg:mb-16">
-            {t('our')}{' '}<br className="hidden lg:block" />{t('journey')}
-          </h2>
-
-          {/* Timeline */}
-          <div className="relative">
-            <div className="absolute top-8 inset-x-0 h-0.5 bg-gradient-to-r from-brand-600 to-brand-600/20 hidden sm:block"></div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-8">
-              <div className="group relative pt-12 rounded-2xl p-4 -m-4 transition-colors hover:bg-[#f0f0f0]">
-                <div className="absolute top-[26px] start-4 sm:start-4 w-3.5 h-3.5 rounded-full bg-brand-600 ring-4 ring-white"></div>
-                <div className="text-2xl font-black text-brand-600">{t('year2022')}</div>
-                <div className="text-sm font-bold mt-1">{t('founded')}</div>
-                <div className="text-sm text-ink-400 mt-2">{t('foundedDesc')}</div>
-              </div>
-              <div className="group relative pt-12 rounded-2xl p-4 -m-4 transition-colors hover:bg-[#f0f0f0]">
-                <div className="absolute top-[26px] start-4 w-3.5 h-3.5 rounded-full bg-brand-600 ring-4 ring-white"></div>
-                <div className="text-2xl font-black text-brand-600">{t('year2023')}</div>
-                <div className="text-sm font-bold mt-1">{t('firstTeam')}</div>
-                <div className="text-sm text-ink-400 mt-2">{t('firstTeamDesc')}</div>
-              </div>
-              <div className="group relative pt-12 rounded-2xl p-4 -m-4 transition-colors hover:bg-[#f0f0f0]">
-                <div className="absolute top-[26px] start-4 w-3.5 h-3.5 rounded-full bg-brand-600 ring-4 ring-white"></div>
-                <div className="text-2xl font-black text-brand-600">{t('year2025')}</div>
-                <div className="text-sm font-bold mt-1">{t('historicValencia')}</div>
-                <div className="text-sm text-ink-400 mt-2">{t('historicValenciaDesc')}</div>
-              </div>
-              <div className="group relative pt-12 rounded-2xl p-4 -m-4 transition-colors hover:bg-[#f0f0f0]">
-                <div className="absolute top-[26px] start-4 w-3.5 h-3.5 rounded-full bg-brand-600 ring-4 ring-white"></div>
-                <div className="text-2xl font-black text-brand-600">{t('year2026')}</div>
-                <div className="text-sm font-bold mt-1">{t('nextLevel')}</div>
-                <div className="text-sm text-ink-400 mt-2">{t('nextLevelDesc')}</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* More Than a Running Team */}
-      <section className="py-12 lg:py-32 px-4 sm:px-8 lg:px-20">
-        <div className="max-w-7xl mx-auto">
-          <h2 className="text-2xl sm:text-4xl md:text-5xl lg:text-7xl font-black uppercase leading-[0.9] tracking-tight rtl:tracking-normal text-brand-600 mb-3 lg:mb-6">
-            {t('moreThanA')}{' '}<br className="hidden lg:block" />{t('runningTeam')}
-          </h2>
-          <p className="text-xl text-ink-400 mb-6 lg:mb-16 max-w-3xl">
-            {t('supportSystem')}
-          </p>
-
-          {/* Two real-proof hero cards — actual numbers, not stock copy. */}
-          <div className="grid sm:grid-cols-2 gap-4 sm:gap-6 mb-4 sm:mb-6">
-            <div className="group relative overflow-hidden rounded-3xl border border-page bg-white p-6 sm:p-8 shadow-sm transition-all hover:-translate-y-1 hover:shadow-lg">
-              <div className="pointer-events-none absolute -top-10 -end-10 h-40 w-40 rounded-full bg-brand-600/[0.06] blur-2xl" aria-hidden="true" />
-              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-600/10 text-brand-600">
-                <Trophy className="h-6 w-6 stroke-[1.75]" />
-              </div>
-              <h3 className="text-lg font-bold mb-1">{t('performance')}</h3>
-              <BigStat
-                value={<span dir="ltr">17</span>}
-                label={t('videoGuidedExercises')}
-                className="flex-row items-baseline text-start gap-2 mb-3"
-                valueClassName="text-4xl sm:text-5xl text-brand-600"
-              />
-              <ul className="text-sm text-ink-400 space-y-1">
-                <li>{t('professionalCoach')}</li>
-                <li>{t('gymAccess')}</li>
-                <li>{t('personalizedPrograms')}</li>
-              </ul>
-            </div>
-            <div className="group relative overflow-hidden rounded-3xl border border-page bg-white p-6 sm:p-8 shadow-sm transition-all hover:-translate-y-1 hover:shadow-lg">
-              <div className="pointer-events-none absolute -top-10 -end-10 h-40 w-40 rounded-full bg-brand-600/[0.06] blur-2xl" aria-hidden="true" />
-              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-600/10 text-brand-600">
-                <Users className="h-6 w-6 stroke-[1.75]" />
-              </div>
-              <h3 className="text-lg font-bold mb-1">{t('community')}</h3>
-              <BigStat
-                value={<span dir="ltr">{stats && stats.athletes > 0 ? fmtNum(stats.athletes, locale) : '20+'}</span>}
-                label={t('activeRunnersThisSeason')}
-                className="flex-row items-baseline text-start gap-2 mb-3"
-                valueClassName="text-4xl sm:text-5xl text-brand-600"
-              />
-              <ul className="text-sm text-ink-400 space-y-1">
-                <li>{t('trainingPartners')}</li>
-                <li>{t('raceTravel')}</li>
-                <li>{t('memberBenefits')}</li>
-              </ul>
-            </div>
-          </div>
-
-          {/* Three smaller supporting cards. */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
-            <div className="group bg-white rounded-3xl border border-page p-5 sm:p-6 shadow-sm transition-all hover:-translate-y-1 hover:shadow-lg">
-              <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-accent-red/10 text-accent-red-ink">
-                <Heart className="h-5 w-5 stroke-[1.75]" />
-              </div>
-              <h3 className="text-base font-bold mb-2">{t('recovery')}</h3>
-              <ul className="text-sm text-ink-400 space-y-1">
-                <li>{t('physiotherapy')}</li>
-                <li>{t('orthopedicCare')}</li>
-                <li>{t('injuryPrevention')}</li>
-              </ul>
-            </div>
-            <div className="group bg-white rounded-3xl border border-page p-5 sm:p-6 shadow-sm transition-all hover:-translate-y-1 hover:shadow-lg">
-              <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-band-3/10 text-band-3-ink">
-                <Zap className="h-5 w-5 stroke-[1.75]" />
-              </div>
-              <h3 className="text-base font-bold mb-2">{t('nutrition')}</h3>
-              <ul className="text-sm text-ink-400 space-y-1">
-                <li>{t('sportsNutrition')}</li>
-                <li>{t('energyProducts')}</li>
-                <li>{t('recoverySupport')}</li>
-              </ul>
-            </div>
-            <div className="group bg-white rounded-3xl border border-page p-5 sm:p-6 shadow-sm transition-all hover:-translate-y-1 hover:shadow-lg">
-              <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-violet-500/10 text-violet-600">
-                <Camera className="h-5 w-5 stroke-[1.75]" />
-              </div>
-              <h3 className="text-base font-bold mb-2">{t('content')}</h3>
-              <p className="text-sm text-ink-400">{t('feedProof')}</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* CTA */}
-      <section className="bg-[#f0f0f0] px-4 py-8 sm:px-8 sm:py-20 lg:px-20 lg:py-24">
-        <div className="relative mx-auto max-w-6xl overflow-hidden rounded-[2rem] bg-page px-6 py-10 text-center shadow-2xl sm:px-12 sm:py-20">
-          <div className="pointer-events-none absolute -end-20 -top-24 h-72 w-72 rounded-full bg-[#FC4C02]/25 blur-3xl" aria-hidden="true"></div>
-          <div className="pointer-events-none absolute -bottom-28 -start-16 h-72 w-72 rounded-full bg-brand-600/20 blur-3xl" aria-hidden="true"></div>
-          <div className="relative mx-auto max-w-3xl">
-            <h2 className="text-3xl font-black uppercase tracking-tight rtl:tracking-normal text-ink-700 sm:text-5xl md:text-6xl">
-              {t('readyToRun')}
-            </h2>
-            <p className="mx-auto mt-3 sm:mt-5 max-w-xl text-base text-ink-500 sm:text-lg">
-              {t('joinCommunity')}
-            </p>
-            <div className="mx-auto mt-7 flex w-full max-w-sm flex-col gap-1 sm:mt-9">
-              <PrimaryButton href={JOIN_HREF}>{t('joinClub')}</PrimaryButton>
-              <SecondaryButton onClick={() => setShowEmailCode(true)}>{t('alreadyMember')}</SecondaryButton>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="py-10 px-4 sm:px-8 lg:px-20 bg-black text-white safe-bottom safe-inline-start safe-inline-end">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <img src="/images/logo-white.png" alt="Madregot After 2KM" className="h-8 w-8 object-contain" />
-            <div className="flex flex-col leading-tight">
-              <span className="text-base font-bold tracking-tight rtl:tracking-normal">{t('madregot')}</span>
-              <span className="text-[13px] font-medium tracking-wide rtl:tracking-normal text-white/70">{t('after2km')}</span>
-            </div>
-          </div>
-          <div className="flex flex-col items-center sm:items-end gap-2">
-            <p className="text-white/70 text-sm" dir="ltr">
-              {t('copyright', { year })}
-            </p>
-            <button
-              onClick={() => setShowAdminLogin(!showAdminLogin)}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-2 text-white/70 hover:text-white text-xs font-medium transition-colors"
-            >
-              <Shield className="h-3.5 w-3.5" />
-              {t('adminSignIn')}
-            </button>
-          </div>
-        </div>
-      </footer>
-    </div>
+    <NewHome onSignIn={() => { if (byLink === 'club') { setChecking(true); setByLink('entered'); } setShowEmailCode(true); }} />
   );
 }

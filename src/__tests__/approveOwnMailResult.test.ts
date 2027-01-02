@@ -21,7 +21,7 @@ vi.mock('@/lib/auth-session', async (orig) => ({
 }));
 vi.mock('@/lib/maintenance-release', () => ({ releaseFromMaintenance: async () => ({ released: false, on: false }) }));
 vi.mock('@/lib/email', () => ({
-  notifyUserApproved: send('in'), notifyAcademyApproved: send('academy'), notifyRegistrationApproved: send('link'), notifyAdminUserApproved: async () => ({ ok: true }),
+  notifyUserApproved: send('in'), notifyAcademyApproved: send('academy'), notifyRegistrationApproved: send('link'),
 }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: async () => undefined }));
 vi.mock('@/lib/watch/after-approval', () => ({ sendWaitingAfterApproval: () => undefined }));

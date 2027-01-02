@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Check, ChevronRight, FileSpreadsheet, Mail, Repeat, Smartphone } from 'lucide-react';
+import { Check, ChevronRight, FileSpreadsheet, Link2, Smartphone } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { Sheet, LoadError } from '@/components/ui';
@@ -343,6 +343,7 @@ function BoardScreen({ board, saved, onClose, onUpload, reload }: { board: Board
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
   const [emailFor, setEmailFor] = useState<Record<string, string>>({});
   const rows = board.rows;
   const waiting = rows.filter((r) => r.stage === 'not_invited');
@@ -359,11 +360,10 @@ function BoardScreen({ board, saved, onClose, onUpload, reload }: { board: Board
   const send = async () => {
     setBusy(true); setNote(null);
     try {
-      const r = await sendJson<{ results: Array<{ ok: boolean; error?: string; moved?: boolean; emailed?: boolean }> }>('POST', '/api/academy/import', { action: 'invite', cardIds: [...picked] });
+      const r = await sendJson<{ results: Array<{ ok: boolean; error?: string; moved?: boolean }> }>('POST', '/api/academy/import', { action: 'invite', cardIds: [...picked] });
       const ok = r.results.filter((x) => x.ok).length;
       const failed = r.results.length - ok;
-      const noMail = r.results.filter((x) => x.ok && !x.moved && x.emailed === false).length;
-      setNote([t('invitedOk', { n: ok }), failed ? t('invitedFailed', { n: failed }) : null, noMail ? t('invitedMailNotSent', { n: noMail }) : null].filter(Boolean).join(' · '));
+      setNote([t('invitedOk', { n: ok }), failed ? t('invitedFailed', { n: failed }) : null, r.results.some((x) => x.ok && !x.moved) ? t('sendTheLinks') : null].filter(Boolean).join(' · '));
       setPicked(new Set());
       setConfirm(false);
       await reload();
@@ -373,13 +373,15 @@ function BoardScreen({ board, saved, onClose, onUpload, reload }: { board: Board
       setBusy(false);
     }
   };
-  const remind = async () => {
-    setBusy(true);
-    try {
-      const r = await sendJson<{ reminded: number }>('POST', '/api/academy/import', { action: 'remind' });
-      setNote(t('reminded', { n: r.reminded }));
-    } catch { setNote(t('remindFailed')); } finally { setBusy(false); }
+  const copyForm = async (r: BoardRow) => {
+    try { await navigator.clipboard.writeText(r.formUrl!); setCopied(r.cardId); } catch { setNote(r.formUrl); }
   };
+  /** The form's personal link: no mail goes with it, staff send it. */
+  const formLink = (r: BoardRow) => r.formUrl && (
+    <button type="button" onClick={() => void copyForm(r)} className="min-h-[44px] shrink-0 px-1 text-[13.5px] font-extrabold text-[#7C3AED]">
+      {copied === r.cardId ? t('linkCopied') : t('copyFormLink')}
+    </button>
+  );
   const saveEmail = async (cardId: string) => {
     const email = (emailFor[cardId] || '').trim();
     if (!email) return;
@@ -426,7 +428,7 @@ function BoardScreen({ board, saved, onClose, onUpload, reload }: { board: Board
                   </span>
                   <span className="shrink-0 text-[13px] font-extrabold text-[#B91C1C]">{stageText(r.stage)}</span>
                 </Row>
-                <InviteMailFailed cardId={r.cardId} kind={r.mail!.kind} error={r.mail!.error} onResent={reload} />
+                <InviteMailFailed cardId={r.cardId} kind="install" error={r.mail!.error} onResent={reload} />
               </div>
             ))}
           </div>
@@ -435,10 +437,7 @@ function BoardScreen({ board, saved, onClose, onUpload, reload }: { board: Board
 
       {stuck.length > 0 && (
         <>
-          <div className="flex items-baseline justify-between px-1">
-            <SectionLabel>{t('stuckLabel')}</SectionLabel>
-            <button type="button" onClick={() => void remind()} disabled={busy} className="min-h-[36px] text-[13.5px] font-extrabold text-[#7C3AED] disabled:opacity-50">{t('remindAll')}</button>
-          </div>
+          <SectionLabel>{t('stuckLabel')}</SectionLabel>
           <div className={cn(CARD, 'divide-y divide-[#EFEFF4] overflow-hidden')}>
             {stuck.map((r) => (
               <Row key={r.cardId}>
@@ -447,7 +446,7 @@ function BoardScreen({ board, saved, onClose, onUpload, reload }: { board: Board
                   <b className="block truncate text-[16px] font-bold text-ink-900" dir="auto">{r.name}</b>
                   <span className="block truncate text-[13.5px] text-ink-500">{line(r)}</span>
                 </span>
-                <span className="shrink-0 text-[13px] font-extrabold text-[#B45309]">{t('notConfirmed')}</span>
+                {formLink(r) || <span className="shrink-0 text-[13px] font-extrabold text-[#B45309]">{t('notConfirmed')}</span>}
               </Row>
             ))}
           </div>
@@ -519,6 +518,7 @@ function BoardScreen({ board, saved, onClose, onUpload, reload }: { board: Board
                     <b className="block truncate text-[16px] font-bold text-ink-900" dir="auto">{r.name}</b>
                     <span className="block truncate text-[13.5px] text-ink-500">{line(r)}</span>
                   </span>
+                  {formLink(r)}
                   <span className={cn('shrink-0 text-[13px] font-extrabold', stage === 'in_app' ? 'text-[#16A34A]' : 'text-ink-500')}>{stageText(stage)}{stage === 'in_app' && <> <Check className="inline h-4 w-4 align-[-3px]" strokeWidth={3} aria-hidden /></>}</span>
                 </Row>
               ))}
@@ -530,8 +530,7 @@ function BoardScreen({ board, saved, onClose, onUpload, reload }: { board: Board
       <Sheet open={confirm} onOpenChange={(o) => { if (!o && !busy) setConfirm(false); }} className="bg-[#F4F4F8]"
         title={t.rich('confirmTitle', { n: picked.size, num })}>
         <div className={cn(CARD, 'divide-y divide-[#EFEFF4] overflow-hidden')}>
-          <Row><Mail aria-hidden className="h-5 w-5 shrink-0 text-ink-500" /><span className="min-w-0 flex-1"><b className="block text-[15.5px] font-bold text-ink-900">{t('confirmMailTitle')}</b><span className="block text-[13px] text-ink-500">{t('confirmMailSub')}</span></span></Row>
-          <Row><Repeat aria-hidden className="h-5 w-5 shrink-0 text-ink-500" /><span className="min-w-0 flex-1"><b className="block text-[15.5px] font-bold text-ink-900">{t('confirmReminderTitle')}</b><span className="block text-[13px] text-ink-500">{t('confirmReminderSub')}</span></span></Row>
+          <Row><Link2 aria-hidden className="h-5 w-5 shrink-0 text-ink-500" /><span className="min-w-0 flex-1"><b className="block text-[15.5px] font-bold text-ink-900">{t('confirmMailTitle')}</b><span className="block text-[13px] text-ink-500">{t('confirmMailSub')}</span></span></Row>
           <Row><Smartphone aria-hidden className="h-5 w-5 shrink-0 text-ink-500" /><span className="min-w-0 flex-1"><b className="block text-[15.5px] font-bold text-ink-900">{t('confirmAfterTitle')}</b><span className="block text-[13px] text-ink-500">{t('confirmAfterSub')}</span></span></Row>
         </div>
         <div className="mt-3 grid gap-2">

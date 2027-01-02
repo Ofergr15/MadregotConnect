@@ -15,6 +15,7 @@ const SCHEMA: Record<string, string[]> = {
   athletes: ['id', 'name', 'email', 'status', 'strava_auth', 'garmin_auth', 'strava_athlete_id', 'academy_intake'],
   run_meetup_messages: ['id', 'meetup_id', 'athlete_id', 'body', 'kind'],
   workout_shares: ['id', 'from_athlete', 'to_athlete', 'message'],
+  member_messages: ['id', 'sender_id', 'recipient_id', 'body'],
   ai_coach_messages: ['id', 'athlete_id', 'role', 'content'],
   group_chat_message_audit: ['id', 'message_id', 'author_athlete_id', 'actor_athlete_id', 'old_text', 'new_text'],
   workout_feedback_messages: ['id', 'athlete_id', 'body'],
@@ -110,6 +111,7 @@ beforeEach(() => {
     { id: 'm1', athlete_id: ME, body: 'see you at six', kind: 'user' }, { id: 'm2', athlete_id: ME, body: 'השעה השתנתה: 18:00 ← 19:00', kind: 'system' },
     { id: 'm3', athlete_id: OTHER, body: 'Dana is late', kind: 'user' });
   t().workout_shares.push({ id: 's1', from_athlete: ME, to_athlete: OTHER, message: 'try this' }, { id: 's2', from_athlete: ME, to_athlete: OTHER, message: null }, { id: 's3', from_athlete: OTHER, to_athlete: ME, message: 'for you' });
+  t().member_messages.push({ id: 'p1', sender_id: ME, recipient_id: OTHER, body: 'just us' }, { id: 'p2', sender_id: OTHER, recipient_id: ME, body: 'sure' });
   t().ai_coach_messages.push({ id: 'i1', athlete_id: ME, role: 'user', content: 'my knee' }, { id: 'i2', athlete_id: ME, role: 'assistant', content: 'rest it' }, { id: 'i3', athlete_id: OTHER, role: 'user', content: 'hi' });
   t().group_chat_message_audit.push({ id: 'a1', message_id: 'g', author_athlete_id: ME, actor_athlete_id: OTHER, old_text: 'old', new_text: null }, { id: 'a2', message_id: 'h', author_athlete_id: OTHER, actor_athlete_id: ME, old_text: 'keep', new_text: 'keep2' });
   t().workout_feedback_messages.push({ id: 'f1', athlete_id: ME, body: 'to my coach' });
@@ -125,9 +127,10 @@ describe('eraseChatMessages', () => {
   it('replaces every message of theirs, in every chat, and touches nobody else', async () => {
     const before = others();
     const r = await erase();
-    expect(r).toEqual({ found: { run_meetup_messages: 1, workout_shares: 1, ai_coach_messages: 2, group_chat_message_audit: 1, stream: 3 }, erased: 8, leftChats: 1, failed: [], left: [] });
+    expect(r).toEqual({ found: { run_meetup_messages: 1, workout_shares: 1, member_messages: 1, ai_coach_messages: 2, group_chat_message_audit: 1, stream: 3 }, erased: 9, leftChats: 1, failed: [], left: [] });
     expect(t().run_meetup_messages.map((m) => m.body)).toEqual([ERASED_MESSAGE, 'השעה השתנתה: 18:00 ← 19:00', 'Dana is late']);
     expect(t().workout_shares.map((s) => s.message)).toEqual([ERASED_MESSAGE, null, 'for you']);
+    expect(t().member_messages.map((m) => m.body)).toEqual([ERASED_MESSAGE, 'sure']);
     expect(t().ai_coach_messages.map((m) => m.content)).toEqual([ERASED_MESSAGE, ERASED_MESSAGE, 'hi']);
     expect(t().group_chat_message_audit[0]).toMatchObject({ old_text: null, new_text: null });
     for (const m of msgs.filter((x) => x.user.id === ME)) expect(m).toMatchObject({ text: ERASED_MESSAGE, attachments: [], type: 'deleted' });
@@ -450,7 +453,7 @@ describe('eraseChatMessages', () => {
 
   it.each([400, 403])('the edit is refused (%s): the message is deleted all the same, and named, because Stream still has the words', async (status) => {
     stream = fakeStream({ failOn: 'r1', status });
-    expect(await erase()).toMatchObject({ erased: 7, failed: [], left: ['message r1 (deleted, words still at Stream)'] });
+    expect(await erase()).toMatchObject({ erased: 8, failed: [], left: ['message r1 (deleted, words still at Stream)'] });
     expect(msgs.find((m) => m.id === 'r1')).toMatchObject({ type: 'deleted' });
   });
 

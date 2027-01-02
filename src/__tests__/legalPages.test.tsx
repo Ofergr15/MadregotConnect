@@ -80,6 +80,8 @@ describe('legal pages', () => {
     expect(text).not.toMatch(/"Always"/);
     expect(text).toMatch(/While Using the App/);
     expect(text).toMatch(/Sentry/);
+    // Google has to be named before `native_outside_switches` is on for anybody but the owner (ios/docs/firebase.md).
+    expect(text).toMatch(/Firebase Remote Config/);
     expect(text).toMatch(/24 hours after the race window/);
     expect(text).toMatch(/Delete account/);
     expect(text).toMatch(/no tracking/);

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The website's two code pages: the same words whatever the address, a way to the join form, "one try left", and no "sign-up failed" for too many tries.
+// The website's sign-in, the one page where an address is typed: the same words whatever the address, a way to the join form, "one try left", and no "sign-up failed" for too many tries.
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
@@ -13,11 +13,10 @@ vi.mock('@/lib/auth/use-strava-login', () => ({ useStravaLogin: () => ({ error: 
 vi.mock('@/lib/onboarding/track', () => ({ trackOnb: () => {} }));
 
 const { EmailCodeSheet } = await import('@/components/auth/EmailCodeSheet');
-const { default: Welcome } = await import('@/app/welcome/page');
 const { JoinFlow } = await import('@/components/join/JoinFlow');
 
 const JOIN = ['עוד לא הצטרפתם? לבקשת הצטרפות', 'עוד לא חברים? הצטרפות'];
-const WAITING = 'אם ההרשמה עוד מחכה לאישור, קוד יישלח רק אחרי האישור.';
+const WAITING = 'קוד נשלח רק אחרי הרשמה ואישור. עוד אין אישור? יגיע מייל שמסביר מה עושים.';
 const RETRY = 'הקוד לא נכון או שפג תוקפו. אפשר לנסות שוב, או לבקש קוד חדש. כדאי לבדוק שהמייל נכון.';
 
 let answers: Record<string, { status: number; body: object }> = {};
@@ -44,10 +43,11 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-describe.each([['the sheet', () => <EmailCodeSheet open onOpenChange={() => {}} />], ['/welcome', () => <Welcome />]] as const)('%s', (name, ui) => {
+describe('the sheet', () => {
+  const ui = () => <EmailCodeSheet open onOpenChange={() => {}} />;
   it('offers the join form, and says when a code is not sent yet', async () => {
     await show(ui());
-    if (name === 'the sheet') expect(joinLinks()).toEqual(['/register']);
+    expect(joinLinks()).toEqual(['/register']);
     await toCode();
     expect(joinLinks()).toEqual(['/register']);
     expect(said()).toContain(WAITING);

@@ -19,7 +19,7 @@ native app's router (PushTap / NativeTarget), which must handle every row. The
 | `/dashboard/teammate/:id/records/:bucket` | `recordHistory` | A runner's record history for one distance |  |
 | `/dashboard/run-together/:id` | `meetup` | One shared run (meetup) |  |
 | `/dashboard/run-chat/:id` | `runChat` | Run chat thread |  |
-| `/dashboard/shares` | `workoutShares` | Workouts sent to me (optionally ?share=) | yes |
+| `/dashboard/shares` | `workoutShares` | Workouts sent to me (optionally ?share=) |  |
 | `/dashboard/calendar/:id` | `event` | Club calendar event |  |
 | `/dashboard/surveys/:id` | `survey` | Survey |  |
 | `/dashboard/academy` | `academy` | Academy home |  |
@@ -47,8 +47,8 @@ native app's router (PushTap / NativeTarget), which must handle every row. The
 | `/dashboard/content` | `content` | Staff: content |  |
 | `/chat/:id` | `groupChat` | Group chat (groupChatUrl — no web page yet) | yes |
 | `/coach/pain/:id` | `coachPain` | Staff: one pain report | yes |
-| `/me/pain/:id` | `painReport` | Own pain report | yes |
-| `/me/pain/:id/checkin` | `painCheckin` | Pain report check-in | yes |
+| `/me/pain/:id` | `painReport` | Own pain report |  |
+| `/me/pain/:id/checkin` | `painCheckin` | Pain report check-in |  |
 
 ## Kinds built by `buildPushPayload` (`src/lib/notifications/payload.ts`)
 

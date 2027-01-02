@@ -54,7 +54,8 @@ export async function GET(request: Request) {
 }
 
 // POST /api/admin/perks — staff-only create.
-// Body: { sponsorName, titleHe, titleEn, descriptionHe?, descriptionEn?, discountCode?, redeemUrl?, imageUrl?, tier? }
+// Body: { sponsorName, titleHe, titleEn, descriptionHe?, descriptionEn?, discountCode?, redeemUrl?, imageUrl?, tier?, notify? }
+// Adding a perk tells nobody. Only `notify: true`, which the person adding it chose, sends the message.
 export async function POST(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
@@ -62,9 +63,9 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { sponsorName, titleHe, titleEn, descriptionHe, descriptionEn, discountCode, redeemUrl, imageUrl, tier } = body as {
+    const { sponsorName, titleHe, titleEn, descriptionHe, descriptionEn, discountCode, redeemUrl, imageUrl, tier, notify } = body as {
       sponsorName?: string; titleHe?: string; titleEn?: string; descriptionHe?: string; descriptionEn?: string;
-      discountCode?: string; redeemUrl?: string; imageUrl?: string; tier?: 'all' | 'core_runner';
+      discountCode?: string; redeemUrl?: string; imageUrl?: string; tier?: 'all' | 'core_runner'; notify?: boolean;
     };
 
     if (!sponsorName?.trim() || !titleHe?.trim() || !titleEn?.trim()) {
@@ -100,10 +101,8 @@ export async function POST(request: Request) {
     }
     if (error) throw error;
 
-    // Previously athletes only learned of a new perk by opening Benefits
-    // themselves — nothing ever surfaced it. Mutable (news), same as the
-    // Notification Center's own broadcasts.
-    try {
+    // Mutable (news), same as the Notification Center's own broadcasts.
+    if (notify === true) try {
       // Through the one sender (lib/notifications/send.ts): club broadcast, push-only, category from the kind.
       // Only the header follows the reader's language — the sponsor and the
       // perk title are whatever the admin typed, in whatever language.

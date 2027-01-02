@@ -1,3 +1,5 @@
+import { FORM_MAIL_OFF } from '@/lib/academy/form-mail-off';
+import { mailPerson } from '@/lib/onboarding/mail-person';
 import { randomBytes } from 'crypto';
 import { importProfileColumns } from '@/lib/academy/import-form';
 import { approvedAppLink } from '@/lib/onboarding/app-link';
@@ -12,13 +14,14 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { apiError } from '@/lib/api-error';
 import { releaseFromMaintenance } from '@/lib/maintenance-release';
 import {
-  academyAcceptedEmail, academyInviteEmail, academyMoveInEmail, notifyAcademyAccepted, notifyAcademyInvite, notifyAcademyMoveIn,
+  academyAcceptedEmail, academyMoveInEmail, notifyAcademyAccepted, notifyAcademyMoveIn,
   type BuiltEmail, type SendResult,
 } from '@/lib/email';
 import { notifyAthlete } from '@/lib/push';
 import { BACK_IN, writeDated } from '@/lib/admin/leaving-date';
 import { academyApprovalCopy, academyTraineeComingCopy, academyTraineesAssignedCopy } from '@/lib/notifications/copy';
 import { inviteUrl, isInviteFresh } from './intake';
+import { staffLevelOf } from './place';
 import { isAcademyManager, setPairCoaches } from './pairing-server';
 import { coachIdsOf, hasTraineeCoachesTable, joinHebrewList } from './trainee-coaches';
 import { academyThreadUrl, academySetupUrl } from './deep-links';
@@ -46,12 +49,6 @@ const NEEDS_126 = () =>
 
 type Card = { id: string; name: string; email: string | null; source?: string | null; athlete_id: string | null; invite_token?: string | null; invited_at?: string | null };
 
-async function callerName(caller: VerifiedCaller): Promise<string | null> {
-  if (!caller.athleteId) return null;
-  const { data } = await createServerClient().from('athletes').select('name').eq('id', caller.athleteId).maybeSingle();
-  return (data?.name as string) || null;
-}
-
 async function readCard(id: string): Promise<{ card: Card | null; hasInviteColumns: boolean }> {
   const supabase = createServerClient();
   const full = await supabase
@@ -67,31 +64,21 @@ async function readCard(id: string): Promise<{ card: Card | null; hasInviteColum
 }
 
 /**
- *   { action: 'invite', note?, send?: boolean, preview?: boolean }
+ *   { action: 'invite', send: false }
  *
- * `send: false` is "copy link" (for WhatsApp): the token is minted and stamped the
- * same way, only no mail goes. A link that went stale is refreshed, not replaced,
+ * "Copy link" (for WhatsApp): the token is minted and stamped, and no mail goes. A link that went stale is refreshed, not replaced,
  * so an old WhatsApp message keeps working once it is re-sent.
  */
 export async function inviteAction(id: string, caller: VerifiedCaller, body: any): Promise<Response> {
   const { card, hasInviteColumns } = await readCard(id);
   if (!card) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  const note = String(body?.note || '').trim().slice(0, 500) || null;
-  const senderName = await callerName(caller);
   const token = card.invite_token || randomBytes(16).toString('hex');
   const url = inviteUrl(token);
 
-  if (body?.preview) {
-    const built: BuiltEmail = academyInviteEmail({ name: card.name, url, note, senderName });
-    return NextResponse.json({ to: card.email, ...built });
-  }
+  // Only the link: no mail goes with the form. An installed app that still asks for one is told so, and nothing is marked.
+  if (body?.preview || body?.send !== false) return FORM_MAIL_OFF();
   if (!hasInviteColumns) return NEEDS_126();
-  const send = body?.send !== false;
-  if (send && !card.email) {
-    return NextResponse.json({ error: 'No email on this card — add one, or copy the link instead', code: 'no-email' }, { status: 400 });
-  }
-
   const now = new Date().toISOString();
   const { error } = await createServerClient()
     .from('academy_candidates')
@@ -99,11 +86,7 @@ export async function inviteAction(id: string, caller: VerifiedCaller, body: any
     .eq('id', id);
   if (error) return NextResponse.json({ error: 'Failed to save the invite' }, { status: 500 });
 
-  let email: SendResult | null = null;
-  if (send) {
-    email = await notifyAcademyInvite({ email: card.email!, name: card.name, url, note, senderName, candidateId: id });
-  }
-  return NextResponse.json({ ok: true, url, invitedAt: now, email, wasFresh: isInviteFresh(card.invited_at) });
+  return NextResponse.json({ ok: true, url, invitedAt: now, email: null, wasFresh: isInviteFresh(card.invited_at) });
 }
 
 /**
@@ -309,7 +292,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     let write = supabase.from('athletes').update(values).eq('id', athlete.id);
     if (guarded && athlete.email) write = write.eq('email', athlete.email);
     if (opts.selfService) write = write.or(NOT_REMOVED);
-    return guarded ? write.select('id') : write;
+    return guarded ? write.select('id, status') : write;
     // One that throws hands the claim back too.
   }).catch((err: unknown) => ({ data: null, error: { message: err instanceof Error ? err.message : 'threw' } }));
   if (!updateError && opts.selfService && wroteNothing(written)) {
@@ -359,6 +342,18 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     console.error('Accept: carrying the form details failed:', errorCode(err));
   }
 
+  // The level staff chose on the card (place.ts) is the trainee's level from now on. What the person only asked for is not.
+  try {
+    const { data: placed } = await supabase.from('academy_candidates').select('intake').eq('id', id).maybeSingle();
+    const level = staffLevelOf((placed as { intake?: unknown } | null)?.intake);
+    if (level !== null) {
+      const { data: band } = await supabase.from('academy_bands').select('id').eq('band_number', level).eq('active', true).maybeSingle();
+      if (band) await supabase.from('athletes').update({ academy_band_id: (band as { id: string }).id }).eq('id', athlete.id).is('academy_band_id', null);
+    }
+  } catch (err) {
+    console.error('Accept: the chosen level is not on the account:', errorCode(err));
+  }
+
   // The academy join date, as every other door into the academy stamps it. Without
   // it a funnel trainee had no "since" on the members tab, and once removed was
   // findable in "עזבו" only through the coach history.
@@ -382,12 +377,13 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
   opts.mailTo?.(to);
   // After the account was let in and its details were filled in: the link asks for both.
   const appLink = needsJoin ? await approvedAppLink(supabase as never, athlete.id) : undefined;
+  const { gender } = await mailPerson(supabase as never, athlete.id);
   const [email] = await Promise.all([
     to
       // Somebody who already trains with us is not "accepted" — the academy is moving them in.
       ? (card.source === 'existing' && token
-        ? notifyAcademyMoveIn({ email: to, name: card.name || athlete.name, token, appLink, athleteId: athlete.id, candidateId: id })
-        : notifyAcademyAccepted({ email: to, name: card.name || athlete.name, token, appLink, coachName, coachCount: coaches.length, athleteId: athlete.id, candidateId: id }))
+        ? notifyAcademyMoveIn({ email: to, name: card.name || athlete.name, token, appLink, gender, athleteId: athlete.id, candidateId: id })
+        : notifyAcademyAccepted({ email: to, name: card.name || athlete.name, token, appLink, gender, coachName, coachCount: coaches.length, athleteId: athlete.id, candidateId: id }))
       : Promise.resolve(null),
     notifyAthlete({
       athleteId: athlete.id,

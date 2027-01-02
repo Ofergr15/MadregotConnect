@@ -16,6 +16,7 @@ import { WeekSetupGlance } from '@/components/week-setup/WeekSetupGlance';
 import { FilesRow } from '@/components/file-library/FilesRow';
 import { HealthDeclarationStaffRow } from '@/components/health-declaration/StaffRow';
 import { SponsorsRow } from '@/components/sponsors/SponsorsRow';
+import { SignupResults } from '@/components/admin/SignupResults';
 import { ResultApprovalsRow } from '@/components/result-approvals/ResultApprovalsRow';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -89,11 +90,15 @@ export function AdminManage() {
       </label>
 
       {q.trim() ? (
+        <>
+        {/* Whoever signed up comes first: at an event the staff look for a person, not for a tool (Ofer, 1.1.2027). */}
+        <SignupResults query={q} />
         <InsetSection>
           {hits.map((h) => <InsetRow key={h.href} label={placeText(locale, h.label)} href={h.href} />)}
           {/* A name that is no tool is probably a runner. */}
           <InsetRow icon={Users} iconBg="bg-ink-400" label={t('searchPeople', { q: q.trim() })} href={`/dashboard/people?q=${encodeURIComponent(q.trim())}`} />
         </InsetSection>
+        </>
       ) : (
         <>
           {/* The Saturday's setup, how far it is and who did what (components/week-setup, 10-24). */}

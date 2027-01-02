@@ -64,7 +64,8 @@ export async function applyAcademyMembership(
     const { error } = await step();
     if (!error) continue;
     if (i < 3 || !isMissingTable(error)) console.warn('academy pairing not cleared:', errorCode(error));
-    if (isMissingTable(error) || isMissingColumn(error)) continue;
+    // `academy_slots` was never created (077 dropped it), and an older PostgREST answers a write to a missing table with an empty `{}`.
+    if (isMissingTable(error) || isMissingColumn(error) || (i === 1 && !error.code && !error.message)) continue;
     failed ??= error.message || 'failed';
     if (opts.stopOnFailure) return failed;
   }

@@ -14,7 +14,7 @@ import { ConfirmSheet, Spinner } from '@/components/ui';
 import { Button } from '@/components/ui/button';
 import { PlanVerifyCard } from '@/app/(app)/dashboard/plan/new/PlanVerifyCard';
 import {
-  DAY_HE, STEP_TYPES, emptyRow, parsePastedRows, rowProblems, rowsToWorkouts, unreadCells, workoutsToRows, type PlanRow, type StepType,
+  DAY_HE, emptyRow, parsePastedRows, rowsToWorkouts, unreadCells, withWorkout, workoutsToRows, type PlanRow,
 } from '@/lib/web-admin/plan-table';
 import { useLeaveWarning } from '@/lib/plans/leave-warning';
 import { isPdf, storeWeekTrainingPdf } from '@/lib/plans/week-pdf';
@@ -23,11 +23,16 @@ import { HOUR_PASSED } from '@/lib/publish/passed-hour';
 import { hourChoices, startHour, type Hour } from '@/lib/plan-builder/hour-choice';
 import type { MessageApproval } from '@/lib/plan-builder/message-approval';
 import { israelWallToUtc } from '@/lib/plan-builder/schedule';
+import { groupOf, plannerUrl, type WeekFor } from '@/lib/web-admin/one-planner';
+import { BookPicker } from './BookPicker';
+import { GroupWeekEditor } from './GroupWeekEditor';
 import { ADMIN_BASE } from './nav';
 import { OldDraftNote } from './OldDraftNote';
 import { PlannerGaps } from './PlannerGaps';
 import { WeekSend } from './WeekSend';
 import { WeekSource } from './WeekSource';
+import { WeekTable } from './WeekTable';
+import { WhoPicker } from './WhoPicker';
 
 // The workout-entry screen (מדרגות web step 1). Every call is an existing plan-builder route —
 // GET/PUT /api/plan-builder/weeks/{week}, .../lock, .../copy-last, .../publish, .../push — the same
@@ -50,6 +55,11 @@ interface WeekState {
   messageApproval?: MessageApproval;
   /** For how many it is not known whether the message about this week reached them. */
   messageNotKnown?: number;
+  /** A trainee's week only. Which week this draft was begun on: with it a publish refuses a day that somebody changed since. */
+  weekVersion?: string;
+  /** The days their plan holds now otherwise than the week that went out, and the version of the week with them in it. */
+  daysNow?: Array<{ dayOfWeek: number; workouts: ParsedWorkout[] }>;
+  weekVersionNow?: string;
   /** Timed for this hour, and the trainee was not in the academy then: it did not go out. */
   notSentAt?: string;
 }
@@ -66,6 +76,15 @@ const madeOn = (s: WeekState | null) => s?.draft?.draftVersion ?? (s?.draft?.id 
 
 /** The published week it is made beside, the same way. */
 const madeBeside = (s: WeekState | null) => (s?.published ? s.published.id ?? undefined : 'none');
+
+/** The week as its runner has it now: what went out, with the days that were changed since by another page. A draft is shown as it is. */
+function weekOf(s: WeekState): { workouts: ParsedWorkout[]; version: string | undefined } {
+  const ws = (s.draft ?? s.published)?.body?.workouts;
+  const own = Array.isArray(ws) ? ws : [];
+  if (s.draft || !s.daysNow?.length) return { workouts: own, version: s.weekVersion };
+  const changed = new Set(s.daysNow.map((d) => d.dayOfWeek));
+  return { workouts: [...own.filter((w) => !changed.has(w.dayOfWeek)), ...s.daysNow.flatMap((d) => d.workouts)].sort((a, b) => a.dayOfWeek - b.dayOfWeek), version: s.weekVersionNow };
+}
 
 const WEEK_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isSunday = (w: string) => WEEK_RE.test(w) && new Date(`${w}T12:00:00Z`).getUTCDay() === 0;
@@ -86,7 +105,49 @@ function tellTime(iso: string): { at: string; tomorrow: boolean } {
   return { at: at.toLocaleTimeString('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' }), tomorrow: israelToday(at) > israelToday() };
 }
 
+/** The one planner of the website: the same page for the club, a pack, a group of the academy and one trainee. */
 export function WeekEditor() {
+  const sp = useSearchParams();
+  const qWeek = sp.get('week') ?? '';
+  const group = groupOf(sp.get('to'));
+  // Somebody else's week is another page: nothing typed or still on its way crosses over.
+  return group && !sp.get('athleteId') ? <GroupWeek week={isSunday(qWeek) ? qWeek : getDisplayWeekStart(new Date())} to={group} /> : <OneWeek key={sp.get('athleteId') ?? 'club'} />;
+}
+
+function GroupWeek({ week, to }: { week: string; to: string }) {
+  const t = useTranslations('webAdmin.week');
+  const router = useRouter();
+  const [dirty, setDirty] = useState(false);
+  const leaving = useLeaveWarning(dirty, (href) => router.push(href));
+  const go = (who: WeekFor, w = week) => leaving.guard(() => router.push(plannerUrl(who, w)));
+  return (
+    <div className="mx-auto max-w-[1400px]">
+      <WeekHeader week={week} who={{ to }} picks onPick={(who) => go(who)} onWeek={(w) => go({ to }, w)} />
+      <ConfirmSheet open={!!leaving.asking} onOpenChange={(open) => { if (!open) leaving.stay(); }}
+        title={t('leaveTitle')} description={t('leaveText')} confirmLabel={t('leaveYes')} cancelLabel={t('leaveNo')}
+        onConfirm={() => { const leave = leaving.asking?.leave; leaving.stay(); leave?.(); }} />
+      <GroupWeekEditor key={`${week} ${to}`} week={week} to={to} onDirty={setDirty} />
+    </div>
+  );
+}
+
+function WeekHeader({ week, who, picks, onPick, onWeek, children }: { week: string; who: WeekFor; picks: boolean; onPick: (who: WeekFor) => void; onWeek: (week: string) => void; children?: React.ReactNode }) {
+  const t = useTranslations('webAdmin.week');
+  return (
+    <header className="flex flex-wrap items-center gap-3">
+      <h1 className="text-2xl font-bold text-brand">{t('title')}</h1>
+      {picks ? <WhoPicker week={week} now={who} onPick={onPick} /> : who.athleteId && <span className="rounded-pill bg-orange/10 px-3 py-1 text-xs text-ink-900">{t('trainee')}</span>}
+      {children}
+      <div className="ms-auto flex items-center gap-2">
+        <Button variant="secondary" size="sm" onClick={() => onWeek(addDaysToDateStr(week, -7))}>{t('prev')}</Button>
+        <span className="min-w-36 text-center font-bold text-ink-900">{t('range', { range: `\u2066${formatPlanWeekRange(week)}\u2069` })}</span>
+        <Button variant="secondary" size="sm" onClick={() => onWeek(addDaysToDateStr(week, 7))}>{t('next')}</Button>
+      </div>
+    </header>
+  );
+}
+
+function OneWeek() {
   const t = useTranslations('webAdmin.week');
   const tw = useTranslations('webAdmin');
   const router = useRouter();
@@ -117,10 +178,12 @@ export function WeekEditor() {
   const picksHour = useFeature('coach_plan_deadline');
   const [hour, setHour] = useState<Hour | null>(null);
   // Question 86: the table in place of the old planner. The club's week only: a trainee's own was never in that page.
-  const replacesOld = useFeature('web_plan_table') && !athleteId;
+  const tableOn = useFeature('web_plan_table');
+  const replacesOld = tableOn && !athleteId;
   // 139d-N20: the old page is closed to this person, so nothing here leads to it.
   const [closedOn, panelOn] = [useFeature('web_old_planner_closed'), useFeature('web_admin')];
-  const oldClosed = replacesOld && closedOn && panelOn;
+  const onePlanner = tableOn && closedOn && panelOn;
+  const oldClosed = replacesOld && onePlanner;
   /** The table as it was before an old draft filled it. Good while `on` is the week that is open here: a save, another week or another reading ends it. */
   const [undo, setUndo] = useState<{ on: WeekState; back: () => void; typedAt: number } | null>(null);
   const [reading, setReading] = useState(false);
@@ -159,8 +222,7 @@ export function WeekEditor() {
   }, [t, tw]);
 
   const adopt = useCallback((s: WeekState) => {
-    const body = s.draft?.body ?? s.published?.body ?? { workouts: [] };
-    const ws = Array.isArray(body.workouts) ? body.workouts : [];
+    const ws = weekOf(s).workouts;
     const kept = s.draft || s.published ? null : takenDown.current;
     takenDown.current = kept;
     setData(s);
@@ -223,6 +285,8 @@ export function WeekEditor() {
   }, [data, base, qs, adopt]);
 
   const readOnly = !!lockedBy || reading;
+  /** The start of a trainee's week that is not a draft yet: it can be saved as it is. */
+  const unstored = onePlanner && !!athleteId && !!data?.draft && !data.draft.id;
   const edit = (next: PlanRow[]) => { typed.current += 1; setRows(next); setDirty(true); setMsg(null); setReview(null); };
   const setCell = (i: number, patch: Partial<PlanRow>) => edit(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const addRowAfter = (i: number) => {
@@ -312,8 +376,9 @@ export function WeekEditor() {
       const workouts = rowsToWorkouts(rows, original);
       const from = readFrom.current;
       const wasTimed = picksHour && seen?.draft?.state === 'scheduled' && !seen.draft.late;
-      const r = await call(`${base}${qs}`, { method: 'PUT', body: JSON.stringify({ body: { workouts }, ...(wasTimed ? { keepTiming: true } : {}), draftVersion: madeOn(seen), publishedId: madeBeside(seen) }) });
-      if (r.ok && from?.week === week && isPdf(from.file)) void storeWeekTrainingPdf(from.file, week);
+      const begun = athleteId && seen ? weekOf(seen).version : undefined;
+      const r = await call(`${base}${qs}`, { method: 'PUT', body: JSON.stringify({ body: { workouts }, ...(wasTimed ? { keepTiming: true } : {}), draftVersion: madeOn(seen), publishedId: madeBeside(seen), ...(begun !== undefined ? { weekVersion: begun } : {}) }) });
+      if (r.ok && !athleteId && from?.week === week && isPdf(from.file)) void storeWeekTrainingPdf(from.file, week);
       if (now.current.open !== base + qs) return false;
       if (r.status === 409 && r.json?.code === 'draft_changed') {
         await refused('save', anyway);
@@ -323,7 +388,7 @@ export function WeekEditor() {
       readFrom.current = null;
       takenDown.current = null;
       const saved = r.json?.draft as Version | undefined;
-      lastSave.current = saved ? { ...seen!, draft: saved, notSentAt: undefined } : null;
+      lastSave.current = saved ? { ...seen!, draft: saved, notSentAt: undefined, ...(typeof r.json.weekVersion === 'string' ? { weekVersion: r.json.weekVersion } : {}) } : null;
       if (lastSave.current) setData(lastSave.current);
       setConflict(null);
       notStored.current = false;
@@ -523,9 +588,9 @@ export function WeekEditor() {
     } finally { setBusy(null); }
   };
 
-  const goWeek = (delta: number) => leaving.guard(() => {
+  const goWeek = (to: string) => leaving.guard(() => {
     const p = new URLSearchParams(sp.toString());
-    p.set('week', addDaysToDateStr(week, delta * 7));
+    p.set('week', to);
     router.push(`${ADMIN_BASE}/workouts?${p.toString()}`);
   });
 
@@ -544,22 +609,13 @@ export function WeekEditor() {
     return t('statusNone');
   }, [data, t]);
 
-  const cell = 'w-full rounded-tile border border-transparent bg-transparent px-2 py-1.5 text-sm text-ink-900 focus:border-brand focus:bg-card focus:outline-none disabled:text-ink-500';
-  const bad = 'border-accent-red';
   const pick = 'min-h-9 rounded-tile border border-ink-300 bg-card px-2 text-sm text-ink-900';
 
   return (
     <div className="mx-auto max-w-[1400px]" onPaste={onPaste}>
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold text-brand">{t('title')}</h1>
-        {athleteId && <span className="rounded-pill bg-orange/10 px-3 py-1 text-xs text-ink-900">{t('trainee')}</span>}
+      <WeekHeader week={week} who={{ athleteId }} picks={onePlanner} onPick={(who) => leaving.guard(() => router.push(plannerUrl(who, week)))} onWeek={goWeek}>
         {replacesOld && !oldClosed && <Link href={oldPlannerFor(week)} className="inline-flex min-h-11 items-center text-sm text-ink-700 underline">{t('oldEditor')}</Link>}
-        <div className="ms-auto flex items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={() => goWeek(-1)}>{t('prev')}</Button>
-          <span className="min-w-36 text-center font-bold text-ink-900">{t('range', { range: `\u2066${formatPlanWeekRange(week)}\u2069` })}</span>
-          <Button variant="secondary" size="sm" onClick={() => goWeek(1)}>{t('next')}</Button>
-        </div>
-      </header>
+      </WeekHeader>
       <ConfirmSheet open={!!leaving.asking} onOpenChange={(open) => { if (!open) leaving.stay(); }}
         title={t('leaveTitle')} description={t('leaveText')} confirmLabel={t('leaveYes')} cancelLabel={t('leaveNo')}
         onConfirm={() => { const go = leaving.asking?.leave; leaving.stay(); go?.(); }} />
@@ -580,7 +636,7 @@ export function WeekEditor() {
             <div className="ms-auto flex flex-wrap items-center gap-2">
               {replacesOld && data.published && <Button variant="secondary" size="sm" disabled={readOnly || !!busy || dirty} onClick={() => void takeDown()}>{t('takeDown')}</Button>}
               <Button variant="secondary" size="sm" disabled={readOnly || !!busy} onClick={() => void copyLast()}>{t('copyLast')}</Button>
-              <Button variant="secondary" size="sm" disabled={readOnly || !!busy || !dirty} onClick={() => void save()}>{busy === 'save' ? t('saving') : t('save')}</Button>
+              <Button variant="secondary" size="sm" disabled={readOnly || !!busy || (!dirty && !unstored)} onClick={() => void save()}>{busy === 'save' ? t('saving') : t('save')}</Button>
               {choices ? (
                 <>
                   <span className="flex items-center gap-2 text-sm text-ink-900">
@@ -615,7 +671,7 @@ export function WeekEditor() {
             )}
           </div>
 
-          {replacesOld && <WeekSource week={week} disabled={readOnly || !!busy} ask={() => askBeforeRead()}
+          {(replacesOld || (athleteId && onePlanner)) && <WeekSource week={week} trainee={!!athleteId} disabled={readOnly || !!busy} ask={() => askBeforeRead()}
             onReading={(on) => { setReading(on); if (on) setMsg(null); }} onRead={takeRead} onFail={(text) => setMsg({ kind: 'err', text })} />}
           {replacesOld && <OldDraftNote week={week} empty={!data.draft && !data.published && !rows.length} inTable={original} closed={oldClosed} disabled={readOnly || !!busy} onFill={takeOldDraft} />}
           {undo && undo.on === data && <div className="mt-3"><Button variant="secondary" size="sm" disabled={readOnly || !!busy} onClick={undoOldDraft}>{t('old.undo')}</Button></div>}
@@ -649,64 +705,12 @@ export function WeekEditor() {
 
           <div className="mt-4 overflow-x-auto rounded-card bg-card p-4">
             <p className="mb-1 text-xs text-ink-500">{t('pasteHint')}</p>
-            <p className="mb-3 text-xs text-ink-500" dir="rtl">{t('paceHint')}</p>
-            {/* The minimum leaves the notes a width of their own: the other columns fill a 1,280 px screen. */}
-            <table className="w-full min-w-[70rem] table-fixed border-collapse text-start">
-              <colgroup>
-                <col className="w-24" /><col className="w-44" /><col className="w-28" /><col className="w-16" />
-                <col className="w-28" /><col className="w-56" /><col className="w-24" /><col /><col className="w-20" />
-              </colgroup>
-              <thead>
-                <tr className="border-b border-ink-300 text-xs text-ink-500">
-                  {(['day', 'name', 'type', 'reps', 'duration', 'pace', 'rest', 'notes'] as const).map((c) => (
-                    <th key={c} className="px-2 py-2 text-start font-bold">{t(`cols.${c}`)}</th>
-                  ))}
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r, i) => {
-                  const prev = rows[i - 1];
-                  const startsSession = !prev || prev.day !== r.day || prev.name !== r.name || prev.src !== r.src;
-                  const probs = rowProblems(r);
-                  const ro = readOnly || !!r.locked;
-                  return (
-                    <tr key={i} onFocus={() => { focused.current = i; }}
-                      className={cn(startsSession && i > 0 && 'border-t-2 border-page', r.locked && 'bg-page/60')}>
-                      <td className="px-1 py-0.5">
-                        <select aria-label={t('cols.day')} className={cell} disabled={ro} value={r.day} onChange={(e) => setCell(i, { day: Number(e.target.value) })}>
-                          {DAY_HE.map((d, n) => <option key={d} value={n}>{d}</option>)}
-                        </select>
-                      </td>
-                      <td className="px-1 py-0.5"><input aria-label={t('cols.name')} className={cell} disabled={ro} value={r.name} onChange={(e) => setCell(i, { name: e.target.value })} /></td>
-                      <td className="px-1 py-0.5">
-                        <select aria-label={t('cols.type')} className={cell} disabled={ro} value={r.type} onChange={(e) => setCell(i, { type: e.target.value as StepType })}>
-                          {STEP_TYPES.map((s) => <option key={s} value={s}>{t(`types.${s}`)}</option>)}
-                        </select>
-                      </td>
-                      <td className="px-1 py-0.5"><input aria-label={t('cols.reps')} inputMode="numeric" dir="ltr" className={cell} disabled={ro} value={r.reps ?? ''}
-                        onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, '')); setCell(i, { reps: n > 1 ? n : null }); }} /></td>
-                      <td className="px-1 py-0.5"><input aria-label={t('cols.duration')} title={probs.includes('duration') ? t('invalid') : undefined} className={cn(cell, probs.includes('duration') && bad)} disabled={ro} value={r.duration} onChange={(e) => setCell(i, { duration: e.target.value })} /></td>
-                      <td className="px-1 py-0.5"><input aria-label={t('cols.pace')} dir="ltr" title={probs.includes('pace') ? t('invalid') : undefined} className={cn(cell, 'font-mono', probs.includes('pace') && bad)} disabled={ro} value={r.pace} onChange={(e) => setCell(i, { pace: e.target.value })} /></td>
-                      <td className="px-1 py-0.5"><input aria-label={t('cols.rest')} title={probs.includes('rest') ? t('invalid') : undefined} className={cn(cell, probs.includes('rest') && bad)} disabled={ro || !r.reps} value={r.rest} onChange={(e) => setCell(i, { rest: e.target.value })} /></td>
-                      <td className="px-1 py-0.5">
-                        {r.locked && startsSession ? <span className="block px-2 text-xs text-ink-500">{t('locked')}</span>
-                          : <input aria-label={t('cols.notes')} className={cell} disabled={ro} value={r.notes} onChange={(e) => setCell(i, { notes: e.target.value })} />}
-                      </td>
-                      <td className="px-1 py-0.5">
-                        <div className="flex justify-end gap-1">
-                          {!r.locked && <Button variant="ghost" size="icon-sm" disabled={readOnly} aria-label={t('addRow')} title={t('addRow')} onClick={() => addRowAfter(i)}>+</Button>}
-                          {(!r.locked || startsSession) && <Button variant="ghost" size="icon-sm" disabled={readOnly} aria-label={r.locked ? t('deleteSession') : t('deleteRow')} title={r.locked ? t('deleteSession') : t('deleteRow')} onClick={() => deleteRow(i)}>×</Button>}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <p className="mb-3 text-xs text-ink-500" dir="rtl">{t(athleteId ? 'paceHintOne' : 'paceHint')}</p>
+            <WeekTable rows={rows} readOnly={readOnly} onePace={!!athleteId} onSet={setCell} onAdd={addRowAfter} onDelete={deleteRow} onFocusRow={(i) => { focused.current = i; }} />
             {!rows.length && <p className="py-8 text-center text-ink-500">{t('empty')}</p>}
-            <div className="mt-3">
+            <div className="mt-3 flex flex-wrap items-start gap-3">
               <Button variant="secondary" size="sm" disabled={readOnly} onClick={addSession}>{t('addSession')}</Button>
+              {onePlanner && <BookPicker who={{ athleteId }} week={week} disabled={readOnly || !!busy} onPick={(w) => { const next = withWorkout(rows, original, w); setOriginal(next.original); edit(next.rows); }} />}
             </div>
           </div>
 

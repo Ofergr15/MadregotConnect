@@ -9,6 +9,7 @@ import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { decidesOnPeople, waitingNames } from '@/lib/admin/inquiries-access';
 import { OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { readMaintenance } from '@/lib/maintenance';
 import { connectionOf, garminStanding, type SetupProgress } from '@/lib/onboarding/native-setup';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
@@ -422,6 +423,7 @@ export async function GET(request: Request) {
       // session, never an email literal — login is Strava-only, so a check against
       // APPROVER_EMAILS can never match anybody.
       canApprove: caller.canApprove,
+      managesAcademy: caller.canApprove === true && isAcademyManager(caller),
       // Ending a membership is admin-only, unlike every other action here — see the
       // header of the remove route. The client hides the button on this; the route
       // enforces it, because a hidden button is not a permission.

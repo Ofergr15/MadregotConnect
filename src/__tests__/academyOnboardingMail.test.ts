@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  academyAcceptedEmail, academyExistingFormEmail, academyExistingFormReceivedEmail, academyMoveInEmail,
+  academyAcceptedEmail, academyFormReceivedEmail, academyMoveInEmail,
 } from '@/lib/email/index';
 import { newApplicantSubject, renderAcademyNewApplicant } from '@/lib/email/academy-new-applicant';
 import {
@@ -13,21 +13,14 @@ import {
  * No coach by name in anything the trainee reads (Ofer, 2026-10-19).
  */
 describe('what the trainee reads', () => {
-  it('1 · an existing trainee gets the details form, not the app yet', () => {
-    const { subject, html } = academyExistingFormEmail({ name: 'יוסי לוי', url: 'https://www.madregot.app/academy-register?i=abc' });
-    expect(subject).toBe('יוסי, האקדמיה עוברת לאפליקציה — נשאר רק למלא פרטים');
-    expect(html).toContain('/academy-register?i=abc');
-    expect(html).toContain('כשהמאמן יפרסם אותה');
-    expect(html).not.toContain('onb=v2');
-  });
-  it('2 · after the form: no intro call ahead of them, the app link comes next', () => {
-    const { html } = academyExistingFormReceivedEmail({ name: 'יוסי' });
-    expect(html).toContain('הקישור להתקנת האפליקציה');
+  it('2 · after the form: the same receipt as everybody, no intro call promised', () => {
+    const { html } = academyFormReceivedEmail({ name: 'יוסי' });
+    expect(html).toContain('הבקשה שלך מחכה עכשיו לאישור של מנהל. אחרי האישור יגיע עוד מייל');
     expect(html).not.toContain('שיחת היכרות');
   });
-  it('3 · approved: the install mail, for an existing trainee "הכל מוכן"', () => {
+  it('3 · approved: the install mail, the same one for an existing trainee', () => {
     const { subject, html } = academyMoveInEmail({ name: 'יוסי לוי', token: 'tok2', coachName: 'דנה', coachCount: 1 });
-    expect(subject).toBe('יוסי, הכל מוכן — ככה נכנסים לאפליקציה');
+    expect(subject).toBe('ההצטרפות שלך אושרה: האקדמיה');
     expect(html).toContain('/join/tok2"');
     expect(html).toContain('Strava');
     expect(html).toContain('/api/public/qr?t=tok2');
@@ -36,7 +29,7 @@ describe('what the trainee reads', () => {
   });
   it('3 · a new trainee: approved, the same install section, no coach by name', () => {
     const { subject, html } = academyAcceptedEmail({ name: 'דנה כהן', token: 'tok1', coachName: 'שליו', coachCount: 1 });
-    expect(subject).toBe('ההצטרפות לאקדמיה אושרה');
+    expect(subject).toBe('ההצטרפות שלך אושרה: האקדמיה');
     expect(html).toContain('/join/tok1"');
     expect(html).toContain('Strava');
     expect(html).not.toContain('שליו');

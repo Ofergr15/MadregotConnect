@@ -64,7 +64,7 @@ const SIMILAR_BATCH = 40;
 /** How many similar sessions the page shows. */
 const SIMILAR_SHOWN = 4;
 
-async function weather(lat: number, lng: number, localIso: string): Promise<{ tempC: number; dewC: number; humidity: number; feelsC: number | null } | null> {
+async function weather(lat: number, lng: number, localIso: string): Promise<{ tempC: number; dewC: number; humidity: number; feelsC: number | null; hours: Array<{ h: number; tempC: number }> } | null> {
   const date = localIso.slice(0, 10); const hour = Number(localIso.slice(11, 13));
   const recent = Date.now() - Date.parse(`${date}T12:00:00Z`) < 6 * 86_400_000;
   const base = recent ? 'https://api.open-meteo.com/v1/forecast' : 'https://archive-api.open-meteo.com/v1/archive';
@@ -76,7 +76,9 @@ async function weather(lat: number, lng: number, localIso: string): Promise<{ te
     const h = j.hourly; if (!h) return null;
     const i = h.time.findIndex((t) => t === `${date}T${String(hour).padStart(2, '0')}:00`);
     if (i < 0 || h.temperature_2m[i] == null) return null;
-    return { tempC: h.temperature_2m[i], dewC: h.dew_point_2m[i], humidity: h.relative_humidity_2m[i], feelsC: h.apparent_temperature?.[i] ?? null };
+    // The temperature through the hours of that day, for the graph beside the run. Whole hours of Israel, 0 to 23.
+    const hours = h.time.flatMap((t, k) => (t.startsWith(`${date}T`) && h.temperature_2m[k] != null ? [{ h: Number(t.slice(11, 13)), tempC: h.temperature_2m[k] }] : []));
+    return { hours, tempC: h.temperature_2m[i], dewC: h.dew_point_2m[i], humidity: h.relative_humidity_2m[i], feelsC: h.apparent_temperature?.[i] ?? null };
   } catch { return null; }
 }
 

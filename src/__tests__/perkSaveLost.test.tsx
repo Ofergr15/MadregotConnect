@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-// A new perk goes to every phone. When its save got no answer the second press made a second one, with a second message.
+// A new perk may go to every phone. When its save got no answer the second press made a second one, with a second message.
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
 import he from '../../messages/he.json';
 
-const h = vi.hoisted(() => ({ perks: [] as Array<Record<string, unknown>>, readable: true, posts: 0, lands: true, answers: false }));
+const h = vi.hoisted(() => ({ perks: [] as Array<Record<string, unknown>>, readable: true, posts: 0, lands: true, answers: false, sent: {} as Record<string, unknown> }));
 vi.mock('@/lib/auth/authed-fetch', () => ({
   authedFetch: async (_url: string, init: RequestInit = {}) => {
     if (init.method !== 'POST') {
@@ -13,7 +13,8 @@ vi.mock('@/lib/auth/authed-fetch', () => ({
       return new Response(JSON.stringify({ perks: h.perks }));
     }
     h.posts += 1;
-    const b = JSON.parse(init.body as string);
+    const { notify, ...b } = JSON.parse(init.body as string);
+    h.sent = { notify };
     if (h.lands) h.perks = [...h.perks, { id: `p${h.posts}`, descriptionHe: null, descriptionEn: null, discountCode: null, redeemUrl: null, imageUrl: null, active: true, ...b }];
     if (!h.answers) throw new TypeError('offline');
     return new Response(JSON.stringify({ perk: {} }));
@@ -37,6 +38,19 @@ const open = async () => {
 
 beforeEach(() => { Object.assign(h, { perks: [], readable: true, posts: 0, lands: true, answers: false }); });
 afterEach(cleanup);
+
+describe('telling the members about a new perk', () => {
+  const toggle = () => document.querySelector<HTMLButtonElement>(`button[aria-label="${t.notify}"]`)!;
+  beforeEach(() => { h.answers = true; });
+  it('is off: nobody is told', async () => {
+    await open(); await save();
+    expect(h.sent).toEqual({ notify: false });
+  });
+  it('is sent when asked for', async () => {
+    await open(); fireEvent.click(toggle()); await save();
+    expect(h.sent).toEqual({ notify: true });
+  });
+});
 
 describe('a new perk whose save got no answer', () => {
   it('it is there: saved, and sent once', async () => {

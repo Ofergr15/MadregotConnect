@@ -87,7 +87,8 @@ const builder = async () => {
 const everything = async () => {
   const { buildWeeklyReport, mailParams } = await import('@/lib/academy/weekly-report');
   return {
-    report: await report(), graded: await graded(), grid: await grid(), roster: await roster(), board: (await board()).body, me: (await me()).body, first: (await day()).body,
+    // One field more since 31.12.2026 (lib/coach/effort-today); the rest is still held to the old bytes.
+    report: await report(), graded: await graded(), grid: await grid(), roster: { ...await roster(), effortToday: undefined }, board: (await board()).body, me: (await me()).body, first: (await day()).body,
     queue: (await get(`queue?weekStart=${WEEK}`, import('@/app/api/academy/queue/route'))).body,
     coachToday: (await get('coach-today', import('@/app/api/academy/coach-today/route'))).body,
     members: (await get(`members?weekStart=${WEEK}`, import('@/app/api/academy/members/route'))).body,

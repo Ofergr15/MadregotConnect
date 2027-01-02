@@ -75,7 +75,7 @@ export function answersWithProof(intake: unknown, email: string): Record<string,
 export async function stampSignupAppleSub(db: Db, requestId: string, sub: string, secretHash: string, intake?: Record<string, unknown>): Promise<boolean> {
   try {
     const write = () => db.from('signup_requests').update({ apple_sub: sub, ...(intake ? { intake } : {}) }).eq('id', requestId);
-    let { data, error } = await write().or(`status_secret_hash.is.null,status_secret_hash.eq.${secretHash}`).select('id');
+    let { data, error } = await write().or(`status_secret_hash.is.null,status_secret_hash.eq.${secretHash}`).select('id, status_secret_hash');
     if (error && intake && isMissingColumn(error, 'intake')) return await stampSignupAppleSub(db, requestId, sub, secretHash);
     if (error && isMissingColumn(error, 'status_secret_hash')) ({ data, error } = await write().select('id'));
     if (error) {

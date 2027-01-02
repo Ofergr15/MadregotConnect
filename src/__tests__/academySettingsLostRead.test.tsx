@@ -64,7 +64,7 @@ describe('the settings route', () => {
     const res = await put({ paceAlerts: false, tolerances: { hrBpm: 9 }, report: { day: 2 } });
     expect(res.status).toBe(200);
     expect(db.written[0].settings).toEqual({
-      ...SAVED, paceAlerts: false, tolerances: { ...SAVED.tolerances, hrBpm: 9 }, report: { day: 2, recipients: ['m@x.test'] },
+      ...SAVED, paceAlerts: false, tolerances: { ...SAVED.tolerances, hrBpm: 9 }, report: { on: false, day: 2, recipients: ['m@x.test'] },
     });
   });
 
