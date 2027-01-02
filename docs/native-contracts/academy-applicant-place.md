@@ -6,7 +6,7 @@ offer the change). App switch: `native_mgmt_applicant_card` (off). No migration,
 
 | Body (with `id`) | Answer |
 |---|---|
-| `{ action: 'place', track?, level? }` | `{ ok, intake }`. `track`: `teams`, `online` or null. `level`: 4 to 9 or null. A missing key stays as it is, null clears. |
+| `{ action: 'place', track?, level? }` | `{ ok, intake }`. `track`: `teams`, `online` or null. `level`: 5 to 9 or null. A missing key stays as it is, null clears. |
 | `{ action: 'to_club' }` | `{ ok, requestId }`. The card goes to the archive ("עבר למועדון") and one pending club request is open in their name. The club approves them, with a pack, as always. |
 | `{ action: 'from_club' }` | `{ ok }`. The way back, while the club has not decided. `restore` does the same for such a card. |
 

@@ -12,8 +12,9 @@ const db = createMemoryDb({
   schema: {
     academy_candidates: ['id', 'name', 'email', 'phone', 'source', 'goal', 'athlete_id', 'archived_at', 'archived_reason', 'created_at', 'invited_at', 'accepted_at', 'intake'],
     academy_candidate_events: ['id', 'candidate_id', 'stage', 'occurred_at', 'recorded_by', 'note', 'created_at'],
-    athletes: ['id', 'coach_id', 'name', 'email', 'phone', 'role', 'extra_roles', 'is_academy', 'approved', 'status', 'onboarding_status', 'academy_coach_id', 'academy_intake', 'strava_auth', 'created_at'],
+    athletes: ['id', 'coach_id', 'name', 'email', 'phone', 'role', 'extra_roles', 'is_academy', 'approved', 'status', 'onboarding_status', 'academy_coach_id', 'academy_band_id', 'academy_intake', 'strava_auth', 'created_at'],
     academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
+    academy_bands: ['id', 'name', 'band_number', 'active', 'goal', 'pace_profile'],
     email_log: ['id', 'template', 'status', 'created_at', 'error_message', 'candidate_id', 'athlete_id'],
   },
   fail: (q) => (fails(q) ? { code: '57014', message: 'canceling statement due to statement timeout' } : null),
@@ -61,8 +62,9 @@ describe('a part that was not read is named', () => {
   it.each<[string, (q: QueryLog) => boolean]>([
     ['mails', (q) => q.table === 'email_log'],
     ['forms', (q) => q.table === 'academy_candidates' && columns(q) === 'id, intake'],
-    ['forms', (q) => q.table === 'athletes' && columns(q) === 'id, academy_intake'],
+    ['forms', (q) => q.table === 'athletes' && columns(q) === 'id, academy_intake, academy_band_id, academy_track'],
     ['coachNames', (q) => q.table === 'athletes' && columns(q) === 'id, name'],
+    ['packs', (q) => q.table === 'academy_bands'],
     ['matches', (q) => q.table === 'athletes' && columns(q).includes('onboarding_status')],
   ])('%s', async (part, when) => {
     fails = when;

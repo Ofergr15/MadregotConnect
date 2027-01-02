@@ -33,6 +33,8 @@ None of them gives a right. Who manages packs 1-3 is `packs.manage` (`packs-mana
 ```
 
 - `club` or `academy` null = this account has no part in it. `{ "unread": true }` = not read, and the other one stands. Neither read = 500. No part in either = 403 `packs_manage_required`.
+- `academy.members` is the whole academy, for whoever runs it and, since 2.1.2027, for its coaches too (the owner: they check where everybody is before a week goes out). For a coach each
+  row has `mine`: false = another coach's trainee, to read and not to move (the move is refused, `not_yours`). `injured` stays of their own trainees alone. `scope` is always `academy` now.
 - `goals`: `none` = there is no table yet (`supabase/drafts/pack_staff_goals.NOT-RUN.sql`): no goal row on the screen. `unread` = say so. In both, `goal` and `goalVersion` are absent.
 - `club.names` false = numbers alone, for an academy manager without `academy_manages_club_packs`: no `people`, `noPack` or `goal`.
 - `notShown` = club people an academy manager is not shown there: a number, with no names and no reason.

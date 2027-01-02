@@ -6,7 +6,7 @@ import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { MIN_PACE_SEC_PER_KM, MAX_PACE_SEC_PER_KM } from '@/lib/academy/repace';
 import { analyzeTest, draftSummary, recommendBand } from '@/lib/academy/testAnalysis';
 import { thresholdPaceSec } from '@/lib/academy/tests';
-import { keptOutOf, ONLINE_NOT_INJURED } from '@/lib/academy/injured-band';
+import { keptOutOf } from '@/lib/academy/injured-band';
 import type { AcademyBand } from '@/lib/academy/bands';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
@@ -352,7 +352,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const bandId = body?.bandId === null || body?.bandId === undefined ? null : String(body.bandId);
+    let bandId = body?.bandId === null || body?.bandId === undefined ? null : String(body.bandId);
     if (bandId) {
       // A band that does not exist would be stored by the FK check as a 500 from a UUID cast, and
       // an inactive one is a band nobody trains in.
@@ -360,9 +360,8 @@ export async function POST(request: Request) {
         .from('academy_bands').select('id, active').eq('id', bandId).maybeSingle();
       if (bandError) throw bandError;
       if (!band?.active) return NextResponse.json({ error: 'Unknown band' }, { status: 400 });
-      if ((await keptOutOf(supabase, bandId, [String(test.athlete_id)])).size) {
-        return NextResponse.json({ error: 'A trainee of ONLINE moves to TEAMS before the pack of the injured', code: ONLINE_NOT_INJURED }, { status: 409 });
-      }
+      // ONLINE is in no pack: the analysis is saved without one.
+      if ((await keptOutOf(supabase, bandId, [String(test.athlete_id)])).size) bandId = null;
     }
 
     const { data: bandRows, error: bandsError } = await supabase
