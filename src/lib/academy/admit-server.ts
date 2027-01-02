@@ -21,6 +21,7 @@ import { notifyAthlete } from '@/lib/push';
 import { BACK_IN, writeDated } from '@/lib/admin/leaving-date';
 import { academyApprovalCopy, academyTraineeComingCopy, academyTraineesAssignedCopy } from '@/lib/notifications/copy';
 import { inviteUrl, isInviteFresh } from './intake';
+import { staffLevelOf } from './place';
 import { isAcademyManager, setPairCoaches } from './pairing-server';
 import { coachIdsOf, hasTraineeCoachesTable, joinHebrewList } from './trainee-coaches';
 import { academyThreadUrl, academySetupUrl } from './deep-links';
@@ -339,6 +340,18 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     }
   } catch (err) {
     console.error('Accept: carrying the form details failed:', errorCode(err));
+  }
+
+  // The level staff chose on the card (place.ts) is the trainee's level from now on. What the person only asked for is not.
+  try {
+    const { data: placed } = await supabase.from('academy_candidates').select('intake').eq('id', id).maybeSingle();
+    const level = staffLevelOf((placed as { intake?: unknown } | null)?.intake);
+    if (level !== null) {
+      const { data: band } = await supabase.from('academy_bands').select('id').eq('band_number', level).eq('active', true).maybeSingle();
+      if (band) await supabase.from('athletes').update({ academy_band_id: (band as { id: string }).id }).eq('id', athlete.id).is('academy_band_id', null);
+    }
+  } catch (err) {
+    console.error('Accept: the chosen level is not on the account:', errorCode(err));
   }
 
   // The academy join date, as every other door into the academy stamps it. Without

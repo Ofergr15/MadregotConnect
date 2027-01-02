@@ -261,6 +261,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/admin/push-health` | GET | resolveVerifiedCaller | dyn | ניהול ← בריאות ההתראות (mockups/push-health.html, Ofer 10-23). |
 | `/api/admin/race-live/pull` | POST | requireStaffCaller | dyn 60s | One pull per event per this many ms (per server instance), so a double tap never polls twice. |
 | `/api/admin/registrations/approve` | POST |  | dyn 300s | The name and phone the v2 form asked for (migration 131), for the queue's WhatsApp send. |
+| `/api/admin/registrations/to-academy` | GET,POST |  | dyn 60s | A request for the club, let straight into the academy. |
 | `/api/admin/registrations/link` | POST |  | dyn | POST /api/admin/registrations/link Body: { id: string (signup_request), athleteId: string (the roster row) } "This sign-in is somebody we… |
 | `/api/admin/registrations/resend` | POST |  | dyn | POST /api/admin/registrations/resend — send an already-approved applicant their join link again. |
 | `/api/admin/registrations` | GET |  | dyn cached | GET /api/admin/registrations — the approval queue behind /dashboard/registrations. |
