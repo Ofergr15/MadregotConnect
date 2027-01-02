@@ -12,7 +12,7 @@ const en = JSON.parse(readFileSync(resolve('messages/en.json'), 'utf8'));
 
 describe('joining without Strava', () => {
   it('the connect step has an email-code button that saves the details, then opens /welcome?t=<token>', () => {
-    expect(join).toContain('data-testid="join-email-code"');
+    expect(join).toContain('testId="join-email-code"');
     const handler = join.slice(join.indexOf('const signInWithCode'), join.indexOf('const finishWithoutCredentials'));
     expect(handler).toContain('await persistProfile()');
     expect(handler).toContain('/welcome?t=${encodeURIComponent(token)}');
@@ -28,7 +28,7 @@ describe('joining without Strava', () => {
     expect(join).toContain("returned === 'code'");
     const note = join.indexOf('data-testid="join-use-code"');
     expect(note).toBeGreaterThan(0);
-    expect(note).toBeLessThan(join.indexOf('data-testid="join-email-code"'));
+    expect(note).toBeLessThan(join.indexOf('testId="join-email-code"'));
     expect(join).toContain("stravaReturn && stravaReturn !== 'code'");
     expect(he.join.stravaUseCode).toBe('נכנסים עם קוד במייל');
     expect(en.join.stravaUseCode).toBe('Sign in with an email code');

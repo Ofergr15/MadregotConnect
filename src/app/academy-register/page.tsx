@@ -178,7 +178,7 @@ function DateParts({ id, value, onChange }: { id: string; value: string; onChang
   const thisYear = new Date().getFullYear();
   const years = Array.from({ length: thisYear - 10 - 1930 + 1 }, (_, i) => String(thisYear - 10 - i));
   // v3's white bordered field, one per wheel, so the three read as one answer.
-  const cls = 'w-full min-w-0 min-h-[48px] appearance-none rounded-[14px] border border-[#E6E6EC] bg-white px-2 text-center text-base font-semibold text-ink-900 focus:border-brand-600 focus:outline-none focus:ring-[3px] focus:ring-[#EEF0FF]';
+  const cls = 'w-full min-w-0 min-h-[48px] appearance-none rounded-[14px] border border-[#CFCDC6] bg-white px-2 text-center text-base font-semibold text-ink-900 focus:border-[#1D1E26] focus:outline-none focus:ring-[3px] focus:ring-[#FBF3DC]';
   return (
     <div id={id} role="group" aria-labelledby={`${id}-q`} className="grid grid-cols-[1fr_1.6fr_1.3fr] gap-2">
       <select aria-label="יום" value={d} onChange={e => put(y, m, e.target.value)} className={cls}>
@@ -202,7 +202,7 @@ function DateParts({ id, value, onChange }: { id: string; value: string; onChang
 // typed answer carries its question as the small grey line inside the box; a choice
 // gets its question above it, after a thin blue bar, and its answers as rows that
 // turn blue when picked.
-const FIELD_BOX = 'block rounded-[14px] border border-[#E6E6EC] bg-white px-3.5 pb-2 pt-[9px] transition-shadow focus-within:border-brand-600 focus-within:ring-[3px] focus-within:ring-[#EEF0FF]';
+const FIELD_BOX = 'block rounded-[14px] border border-[#CFCDC6] bg-white px-3.5 pb-2 pt-[9px] transition-shadow focus-within:border-[#1D1E26] focus-within:ring-[3px] focus-within:ring-[#FBF3DC]';
 /** The field the shown error is about, so the eye lands on it. */
 const FIELD_BAD = 'border-accent-red';
 const FIELD_LABEL = 'block text-[12.5px] font-bold text-ink-400';
@@ -210,10 +210,10 @@ const FIELD_LABEL = 'block text-[12.5px] font-bold text-ink-400';
 // form is opened from Instagram on a phone.
 const FIELD_INPUT = 'mt-[3px] w-full min-h-[24px] bg-transparent p-0 text-[16.5px] font-semibold text-ink-900 placeholder:font-medium placeholder:text-[#BFC0C9] focus:outline-none';
 /** The question over a choice, with v3's thin blue bar before it. */
-const QUESTION = "mx-0.5 mb-2 text-[14.5px] font-extrabold text-[#33343F] before:me-[7px] before:inline-block before:h-[13px] before:w-1 before:rounded-sm before:bg-brand-600 before:align-[-1px] before:content-['']";
+const QUESTION = "mx-0.5 mb-2 text-[14.5px] font-extrabold text-[#33343F] before:me-[7px] before:inline-block before:h-[13px] before:w-1 before:rounded-sm before:bg-[#D9A400] before:align-[-1px] before:content-['']";
 const row = (on: boolean) => cn(
   'flex w-full min-h-[48px] items-center gap-3 rounded-[14px] border px-3.5 py-3 text-start text-[15px] font-semibold leading-snug text-ink-900 transition-colors',
-  on ? 'border-brand-600 bg-[#EEF0FF]' : 'border-[#E6E6EC] bg-white',
+  on ? 'border-[#1D1E26] bg-[#FBF3DC]' : 'border-[#CFCDC6] bg-white',
 );
 /** Short answers sit two to a line; a sentence gets a full-width row. */
 const isShortChoice = (options: string[]) => options.every(o => o.length <= 12);
@@ -224,13 +224,13 @@ function Required() {
 
 /** The radio's ring: grey, then a thick blue ring when picked. */
 function Ring({ on }: { on: boolean }) {
-  return <span aria-hidden="true" className={cn('h-5 w-5 shrink-0 rounded-full', on ? 'border-[6px] border-brand-600' : 'border-2 border-[#BFC0C9]')} />;
+  return <span aria-hidden="true" className={cn('h-5 w-5 shrink-0 rounded-full', on ? 'border-[6px] border-[#1D1E26]' : 'border-2 border-[#BFC0C9]')} />;
 }
 
 /** One pack: its tinted number, a short name, and the line saying who it is for. */
 function GroupRow({ option, on, onPick }: { option: string; on: boolean; onPick: () => void }) {
   const d = GROUP_DISPLAY[option];
-  const [bg, fg, line] = (d && GROUP_TINT[d.n]) || ['#F6F6F9', '#4A4B57', '#E6E6EC'];
+  const [bg, fg, line] = (d && GROUP_TINT[d.n]) || ['#F6F6F9', '#4A4B57', '#CFCDC6'];
   return (
     // The accessible name is the whole stored answer, with the academy's word for it (רמה).
     <button type="button" role="radio" aria-checked={on} aria-label={levelName(option)} onClick={onPick} className={row(on)}>
@@ -486,13 +486,13 @@ export default function AcademyRegisterPage() {
   };
 
 
-  if (canRegister === null) return <div className="min-h-screen bg-[#F6F6F9]" dir="rtl" />;
+  if (canRegister === null) return <div className="min-h-screen bg-[#F6F5F1]" dir="rtl" />;
 
   if (!canRegister) {
     return (
-      <div className="min-h-screen bg-[#F6F6F9] flex items-center justify-center p-4" dir="rtl">
+      <div className="min-h-screen bg-[#F6F5F1] flex items-center justify-center p-4" dir="rtl">
         <div className={cn(CARD, 'w-full max-w-md p-6 sm:p-8 text-center')}>
-          <GraduationCap className="h-12 w-12 text-brand-600 mx-auto mb-3" />
+          <GraduationCap className="h-12 w-12 text-[#1D1E26] mx-auto mb-3" />
           <h2 className="text-lg font-bold text-ink-700">ההרשמה סגורה כרגע</h2>
           <p className="text-ink-400 text-sm mt-2 leading-relaxed">
             ההרשמה לאקדמיית הריצה של מדרגות סגורה כעת. עקבו אחרינו לפתיחת המחזור הבא.
@@ -529,7 +529,7 @@ export default function AcademyRegisterPage() {
             <span className={FIELD_LABEL}>{labelOf(f)}</span>
             <span className="mt-[3px] block text-[16.5px] font-bold text-ink-900"><bdi dir="ltr">{maskPhone(values.phone)}</bdi></span>
           </div>
-          <button type="button" onClick={() => setPhoneEdit(true)} className="min-h-[44px] shrink-0 px-2 text-[14px] font-extrabold text-brand-600">שינוי</button>
+          <button type="button" onClick={() => setPhoneEdit(true)} className="min-h-[44px] shrink-0 px-2 text-[14px] font-extrabold text-[#1D1E26]">שינוי</button>
         </div>
       );
     }
@@ -554,13 +554,16 @@ export default function AcademyRegisterPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F6F6F9]" dir="rtl">
-      {/* v3's header: the academy's name and the step on the right, the club's logo on
-          the left, on a soft blue that fades to white. Then the step's title, a thin bar
+    <div className="flex min-h-screen flex-col bg-[#F6F5F1]" dir="rtl">
+      {/* The club's logo, the academy's name and the step, centred. Then the step's title, a thin bar
           in four parts, and the four step names: done ones green with a tick. */}
-      <header className="safe-top sticky top-0 z-20 border-b border-[#E6E6EC] bg-[linear-gradient(180deg,#F1F3FF_0%,#FFFFFF_100%)]">
-        <div className="mx-auto max-w-lg px-[18px] pb-3.5 pt-2" aria-live="polite">
-          <div className="flex items-center justify-between">
+      <div className="relative mx-auto h-[calc(84px+env(safe-area-inset-top))] w-full max-w-lg shrink-0 overflow-hidden">
+        <img src="/images/signup-stairs.jpg" alt="" className="h-full w-full object-cover object-[50%_40%]" />
+      </div>
+      <header className="relative mx-auto -mt-6 w-full max-w-lg rounded-t-[28px] bg-[#F6F5F1]">
+        <div className="px-[18px] pb-1 pt-[26px]" aria-live="polite">
+          <img src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="mx-auto mb-3 h-11 w-auto" />
+          <div className="text-center">
             <div>
               <p className="text-[15px] font-black text-ink-900">האקדמיה של מדרגות</p>
               {STEPS.length > 1 && (
@@ -569,28 +572,27 @@ export default function AcademyRegisterPage() {
                 </p>
               )}
             </div>
-            <img src="/images/logo.png" alt="Madregot" width={40} height={40} className="h-10 w-auto object-contain" />
           </div>
-          <h1 className="mt-3 text-[22px] font-black leading-tight text-ink-900">{STEPS[step].title}</h1>
-          <p className="mt-0.5 text-[13.5px] text-ink-400">
+          <h1 className="mt-1 text-center text-[30px] font-bold leading-[1.15] tracking-tight text-ink-900">{STEPS[step].title}</h1>
+          <p className="mt-1.5 text-center text-base text-[#55555B]">
             {imported || existing ? STEPS[step].sub
               : prefilled && step === 0 ? 'הפרטים שלך כבר מולאו. נשאר רק לספר לנו עליך.' : STEPS[step].sub}
           </p>
           {existing && !imported && step === 0 && (
-            <p className="mt-2.5 rounded-xl border border-[#D9DDFF] bg-[#EEF0FF] px-3 py-2 text-[12.5px] font-bold leading-snug text-[#1A22A8]">
+            <p className="mt-2.5 rounded-xl border border-[#CFCDC6] bg-[#FBF3DC] px-3 py-2 text-[12.5px] font-bold leading-snug text-[#1D1E26]">
               ✓ אתה כבר מתאמן אצלנו — זה לא טופס הצטרפות, רק עדכון פרטים לקראת האפליקציה.
             </p>
           )}
           {STEPS.length > 1 && <>
           <div className="mt-3 flex gap-[5px]" aria-hidden="true">
             {STEPS.map((_, i) => (
-              <div key={i} className={cn('h-1 flex-1 rounded-full', i <= step ? 'bg-brand-600' : 'bg-[#E6E6EC]')} />
+              <div key={i} className={cn('h-1 flex-1 rounded-full', i <= step ? 'bg-[#1D1E26]' : 'bg-[#CFCDC6]')} />
             ))}
           </div>
           <ol className="mt-1.5 flex justify-between text-[11.5px] font-bold">
             {STEPS.map((s, i) => (
               <li key={s.name} aria-current={i === step ? 'step' : undefined}
-                className={i < step ? 'text-[#0E7A3C]' : i === step ? 'text-brand-600' : 'text-ink-400'}>
+                className={i < step ? 'text-[#0E7A3C]' : i === step ? 'text-[#1D1E26]' : 'text-ink-400'}>
                 {i < step && '✓ '}{s.name}
               </li>
             ))}
@@ -701,7 +703,7 @@ export default function AcademyRegisterPage() {
                   // text, which buries the medical question above them.
                   // In the page's own direction, as v3 draws it: XS at the right.
                   <div role="group" aria-labelledby={`ar-${f.key}-q`}
-                    className="grid grid-cols-6 overflow-hidden rounded-[13px] border border-[#E6E6EC] bg-white">
+                    className="grid grid-cols-6 overflow-hidden rounded-[13px] border border-[#CFCDC6] bg-white">
                     {f.options.map((opt, i) => {
                       const isSelected = values[f.key] === opt;
                       return (
@@ -712,8 +714,8 @@ export default function AcademyRegisterPage() {
                           aria-pressed={isSelected}
                           className={cn(
                             'h-11 text-[14.5px] font-bold transition-colors',
-                            i > 0 && 'border-s border-[#E6E6EC]',
-                            isSelected ? 'bg-brand-600 text-white' : 'text-[#4A4B57]',
+                            i > 0 && 'border-s border-[#CFCDC6]',
+                            isSelected ? 'bg-[#1D1E26] text-white' : 'text-[#4A4B57]',
                           )}
                         >
                           {opt}
@@ -745,18 +747,18 @@ export default function AcademyRegisterPage() {
         </div>
 
         {/* v3's foot, pinned to the bottom so the action is never a scroll away. */}
-        <div className="safe-bottom sticky bottom-0 z-10 border-t border-[#E6E6EC] bg-[#F6F6F9]">
+        <div className="safe-bottom sticky bottom-0 z-10 border-t border-[#CFCDC6] bg-[#F6F5F1]">
           <div className="flex gap-2.5 px-[18px] pb-3 pt-3">
             {step > 0 && (
               <button type="button" disabled={submitting}
                 onClick={() => goStep(Math.max(0, step - 1))}
-                className="h-[54px] w-24 shrink-0 rounded-[15px] border border-[#E6E6EC] bg-white text-[16.5px] font-extrabold text-[#4A4B57] disabled:opacity-50">
+                className="h-[54px] w-24 shrink-0 rounded-[15px] border border-[#CFCDC6] bg-white text-[16.5px] font-extrabold text-[#4A4B57] disabled:opacity-50">
                 חזרה
               </button>
             )}
             {firstJan.or(born, () => void submit(), (
               <button type="submit" disabled={submitting}
-                className="flex h-[54px] flex-1 items-center justify-center gap-1.5 rounded-[15px] bg-brand-600 text-[16.5px] font-extrabold text-white active:bg-brand-700 disabled:opacity-60">
+                className="flex h-[54px] flex-1 items-center justify-center gap-1.5 rounded-[15px] bg-[#1D1E26] text-[16.5px] font-extrabold text-white active:bg-black disabled:opacity-60">
                 {submitting && <Spinner size={18} />}
                 {!last ? 'המשך' : submitting ? 'שולח…' : 'לשלוח'}
               </button>

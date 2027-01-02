@@ -183,11 +183,11 @@ describe('the same file again (R24-03)', () => {
 describe('invite — the move-in invitation, per person', () => {
   const commitAll = () => call('POST', { action: 'commit', rows: cleanRows(ROWS), coachMap: { 'יאיא': COACH_Y, 'סהר': COACH_S }, links: { r3: MEMBER }, skip: ['r4', 'r5'] });
 
-  it('mails the details form, presets the coach, and puts the file\'s details on the row', async () => {
+  it('mails nobody, presets the coach, and puts the file\'s details on the row', async () => {
     await commitAll();
     const card = db.tables.academy_candidates.find((c) => c.email === 'dvir@example.com')!;
     const r = await call('POST', { action: 'invite', cardIds: [card.id] });
-    expect(r.results).toEqual([{ cardId: card.id, ok: true, emailed: true }]);
+    expect(r.results).toEqual([{ cardId: card.id, ok: true, emailed: false }]);
     const athlete = db.tables.athletes.find((x) => x.email === 'dvir@example.com')!;
     expect(athlete).toMatchObject({ approved: false, onboarding_status: 'academy_pending', is_academy: true, height_cm: 186, weight_kg: 77, shirt_size: 'L', shoe_size: '44.5' });
     expect(athlete.academy_intake).toEqual({ sheet_results: { '5k': 1500, '10k': 2760 } });
@@ -197,7 +197,7 @@ describe('invite — the move-in invitation, per person', () => {
     expect(after.invite_token).toMatch(/^[0-9a-f]{32}$/);
     expect(after.intake._import.invitedBy).toEqual({ athleteId: MANAGER, email: 'manager@example.com' });
     expect(db.tables.academy_candidates.filter((c) => c.athlete_id === athlete.id)).toHaveLength(1); // the import's card, not a second one
-    expect(mail.form).toHaveBeenCalledTimes(1);
+    expect(mail.form).not.toHaveBeenCalled();
   });
   it('the invitation failed while the person sent the form: their answers stay, and only the mark of who chose them goes', async () => {
     await call('POST', { action: 'commit', rows: ROWS, coachMap: {}, links: {}, skip: [] });
@@ -245,7 +245,7 @@ describe('invite — the move-in invitation, per person', () => {
     try {
       expect((await call('POST', { action: 'invite', cardIds: [tal.id, dvir.id, uid()] })).results).toEqual([
         { cardId: tal.id, ok: false, error: 'read_failed' },
-        { cardId: dvir.id, ok: true, emailed: true },
+        { cardId: dvir.id, ok: true, emailed: false },
         { cardId: expect.any(String), ok: false, error: 'not_found' },
       ]);
       const saved = await importRoute.PATCH(new Request('http://x/api/academy/import', { method: 'PATCH', body: JSON.stringify({ cardId: tal.id, email: 'tal@example.com' }) }));
@@ -258,7 +258,7 @@ describe('invite — the move-in invitation, per person', () => {
     const card = db.tables.academy_candidates.find((c) => c.email === 'dvir@example.com')!;
     await call('POST', { action: 'invite', cardIds: [card.id] });
     expect((await call('POST', { action: 'invite', cardIds: [card.id] })).results[0]).toMatchObject({ ok: false, error: 'already_invited' });
-    expect(mail.form).toHaveBeenCalledTimes(1);
+    expect(mail.form).not.toHaveBeenCalled();
   });
 });
 
@@ -412,6 +412,8 @@ describe('the board — where each one is', () => {
     const b = await call('GET');
     const by = Object.fromEntries(b.rows.map((r: { name: string; stage: string }) => [r.name, r]));
     expect(by['דביר כהנא']).toMatchObject({ stage: 'invited', coachNames: ['Yair Gabbay'], requestedBand: 5, marked: true, hasResults: true });
-    expect(by['טל רון']).toMatchObject({ stage: 'not_invited', email: null });
+    expect(by['דביר כהנא'].formUrl).toMatch(/\/academy-register\?i=[0-9a-f]{32}$/); // staff send it themselves
+    expect(by['טל רון']).toMatchObject({ stage: 'not_invited', email: null, formUrl: null });
+    expect(await call('POST', { action: 'remind' })).toMatchObject({ error: 'form_mail_off' });
   });
 });

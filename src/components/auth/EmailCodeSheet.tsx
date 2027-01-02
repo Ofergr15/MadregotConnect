@@ -1,5 +1,6 @@
 'use client';
 import { postLoginPath } from '@/lib/auth/landing';
+import { returnToOr } from '@/lib/auth/return-to';
 
 // "No Strava? Sign in with a code by email" — the way in for a member without
 // Strava (lib/auth/email-code). Two steps in one sheet: the address, then the six
@@ -85,7 +86,7 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
       localStorage.setItem('athlete_email', data.email);
       if (data.groupId) localStorage.setItem('athlete_group_id', data.groupId);
       else localStorage.removeItem('athlete_group_id');
-      router.push(postLoginPath({ role: data.role, isAcademy: data.isAcademy, groupId: data.groupId }));
+      router.push(returnToOr(postLoginPath({ role: data.role, isAcademy: data.isAcademy, groupId: data.groupId })));
     } catch (err) {
       setError(err instanceof Error ? err.message : t('generic'));
     } finally {
@@ -106,7 +107,7 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
       <ChevronRight className="h-6 w-6 ltr:rotate-180" aria-hidden="true" />{t('back')}
     </button>
   );
-  const h1 = 'mt-4 text-[30px] font-bold leading-[1.15] tracking-tight text-ink-900';
+  const h1 = 'mt-4 text-center text-[30px] font-bold leading-[1.15] tracking-tight text-ink-900';
   const small = 'text-[15px] leading-relaxed text-[#55555B]';
 
   // Another screen takes the place of this one, and its scroll with it.
@@ -123,7 +124,7 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
           <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-[#FBF6EC]/95 to-[#FBF6EC]/0 px-2 pb-3 pt-[calc(6px+env(safe-area-inset-top))]">{backButton}</div>
         </div>
         <div className="relative -mt-6 flex flex-1 flex-col rounded-t-[28px] bg-[#F6F5F1] px-6 pt-[26px] lg:mt-0 lg:justify-center lg:rounded-none lg:px-10 lg:pt-4">
-          <Image src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="h-11 w-auto self-start" />
+          <Image src="/images/madregot-club-logo.png" alt="MADREGOT CLUB" width={168} height={44} className="mx-auto h-11 w-auto" />
           <div className="-ms-3 mt-3 hidden lg:block">{backButton}</div>
           {step === 'email' ? (
             <form noValidate onSubmit={send}>
@@ -155,9 +156,14 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
           ) : (
             <form noValidate onSubmit={verify}>
               <h1 className={h1}>{t('codeTitle')}</h1>
-              <p className="mt-2 text-base leading-normal text-[#55555B]">
+              <p className="mt-2 text-center text-base leading-normal text-[#55555B]">
                 {t.rich(neutral ? 'neutral' : 'sentTo', { email: email.trim(), bdi: (chunks) => <bdi dir="ltr" className="font-semibold text-ink-900">{chunks}</bdi> })}
               </p>
+              {/* For everybody: the page never says who is known. Seen without a tap (Ofer, 2027-01-01). */}
+              <div className="mt-3 rounded-2xl bg-white px-4 pb-1 pt-3 text-base leading-normal text-ink-900">
+                <p>{t('waitingApproval')}</p>
+                <a href="/register" className={cn('inline-flex min-h-[44px] items-center font-semibold underline', FOCUS)}>{t('toJoin')}</a>
+              </div>
               <input
                 aria-label={t('codeLabel')} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]*" maxLength={7} dir="ltr" required autoFocus
                 value={code} onChange={(e) => setCode(e.target.value.replace(/[^\d]/g, '').slice(0, 6))} placeholder="000000"
@@ -178,13 +184,12 @@ export function EmailCodeSheet({ open, onOpenChange, notice }: { open: boolean; 
                   {t('noCode')}<ChevronDown className="h-5 w-5" aria-hidden="true" />
                 </summary>
                 {!neutral && <p>{t('notArrived')}</p>}
-                <p className="mt-1.5">{t('waitingApproval')}</p>
                 {help && <a href={help} target="_blank" rel="noopener noreferrer" className={cn('inline-flex min-h-[44px] items-center font-semibold text-ink-900 underline', FOCUS)}>{t('whatsapp')}</a>}
               </details>
             </form>
           )}
           {/* For everybody, whatever the address: the screen never says whether it is known. */}
-          <div className="mt-3 pb-[max(14px,env(safe-area-inset-bottom))] text-center"><a href="/register" className={LINK}>{t('toJoin')}</a></div>
+          <div className="mt-3 pb-[max(14px,env(safe-area-inset-bottom))] text-center">{step === 'email' && <a href="/register" className={LINK}>{t('toJoin')}</a>}</div>
         </div>
       </div>
       <DoorSide />

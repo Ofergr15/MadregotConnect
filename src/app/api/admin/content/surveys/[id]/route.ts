@@ -7,7 +7,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { selectKnownColumns } from '@/lib/supabase/schema-drift';
 import { requireContentLevel } from '@/lib/access/require-content';
 import { cancelSurveyReminders, notifySurveyNonResponders, surveyAudienceIds } from '@/lib/surveys';
-import { REMINDER_KIND } from '@/lib/survey-reminders';
+import { isReminderKind, REMINDER_KIND, reminderWho } from '@/lib/survey-reminders';
 import { surveyByGroup } from '@/lib/survey-by-group';
 import { SURVEY_REMIND_BODY } from '@/lib/notifications/copy';
 import { errorCode } from '@/lib/errors/swallowed';
@@ -126,8 +126,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         groups: (groups || []) as Array<{ id: string; name: string | null }>,
       }),
       push: announce ? { status: announce.status, sent: announce.sent_count ?? 0, at: announce.last_sent_at ?? announce.next_run_at } : null,
-      reminders: n.filter((r) => r.kind === REMINDER_KIND).map((r) => ({
+      reminders: n.filter((r) => isReminderKind(r.kind)).map((r) => ({
         id: r.id,
+        who: reminderWho(r.kind),
         at: r.scheduled_at ?? r.next_run_at ?? r.last_sent_at,
         // 'silent' is how a reminder ends once sent (it is not an inbox item).
         state: r.status === 'scheduled' ? 'scheduled' : r.status === 'cancelled' ? 'cancelled' : 'sent',

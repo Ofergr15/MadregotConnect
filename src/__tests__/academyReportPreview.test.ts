@@ -10,7 +10,7 @@ import { academyWeeklyReportEmail } from '@/lib/email';
 const h = vi.hoisted(() => ({
   denied: null as Response | null,
   athletes: [] as Array<{ athleteId: string; name: string; week: Record<string, number>; noPlan?: true }>,
-  settings: { report: { recipients: [] as string[], day: 1 } },
+  settings: { report: { on: true, recipients: [] as string[], day: 1 } },
   computed: [] as string[],
   send: vi.fn(),
 }));
@@ -39,7 +39,7 @@ beforeEach(() => {
     { athleteId: '1', name: 'דנה <b>', week: week(3, 4) },
     { athleteId: '2', name: 'יואב', week: week(0, 3) },
   ];
-  h.settings = { report: { recipients: ['coach@example.com'], day: 1 } };
+  h.settings = { report: { on: true, recipients: ['coach@example.com'], day: 1 } };
   h.computed = [];
   h.send.mockReset();
 });
@@ -75,7 +75,7 @@ describe('GET /api/academy/report-preview', () => {
     expect(h.send).not.toHaveBeenCalled();
   });
   it('no recipients in settings = the club fallback, without naming its address', async () => {
-    h.settings = { report: { recipients: [' ', ''], day: 0 } };
+    h.settings = { report: { on: true, recipients: [' ', ''], day: 0 } };
     const body = await (await get()).json();
     expect(body.recipients).toEqual({ list: [], fallback: true });
   });

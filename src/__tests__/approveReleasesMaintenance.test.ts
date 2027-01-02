@@ -65,7 +65,7 @@ vi.mock('@/lib/supabase/server', () => ({
               then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(done()).then(res, rej),
               // Only while the account holds the address that was read.
               eq: () => write,
-              or: () => ({ select: async () => done() }),
+              not: () => ({ select: async () => done() }),
             };
             return write;
           },
@@ -95,7 +95,6 @@ vi.mock('@/lib/auth-session', () => ({
 // Email and push are the approval's side channels; neither is what this pins.
 vi.mock('@/lib/email', () => ({
   notifyUserApproved: async () => {},
-  notifyAdminUserApproved: async () => {},
   notifyAcademyApproved: async () => {},
 }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: async () => {} }));

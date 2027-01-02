@@ -33,7 +33,7 @@ export default function GarminCallbackPage() {
   }, []);
 
   return (
-    <div className="min-h-viewport bg-page flex items-center justify-center p-4">
+    <div className="min-h-viewport bg-[#F6F5F1] flex items-center justify-center p-4">
       <div className="text-center">
         {/* The page's only heading, and hidden because there is nothing to show:
             this is a popup that posts a ticket back and closes itself inside a
@@ -45,14 +45,14 @@ export default function GarminCallbackPage() {
         <div role="status">
           {status === 'error' ? (
             <>
-              <p className="text-accent-red font-medium">{t('garminNoTicket')}</p>
-              <p className="text-ink-400 text-sm mt-2">{t('garminTryAgain')}</p>
+              <p className="text-[17px] font-bold text-[#B42318]">{t('garminNoTicket')}</p>
+              <p className="text-[15px] text-[#55555B] mt-2">{t('garminTryAgain')}</p>
             </>
           ) : (
             <>
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600 mx-auto mb-4"></div>
-              <p className="text-ink-700 font-medium">{t('garminConnecting')}</p>
-              <p className="text-ink-400 text-sm mt-2">{t('garminWindowCloses')}</p>
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-ink-900 mx-auto mb-4"></div>
+              <p className="text-[17px] font-bold text-ink-900">{t('garminConnecting')}</p>
+              <p className="text-[15px] text-[#55555B] mt-2">{t('garminWindowCloses')}</p>
             </>
           )}
         </div>

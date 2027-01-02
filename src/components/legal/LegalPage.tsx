@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import Link from 'next/link';
 import he from '../../../messages/he.json';
 import en from '../../../messages/en.json';
@@ -49,16 +50,16 @@ export function LegalPage({ locale, page, path }: { locale: LegalLocale; page: '
   const copy = all[page];
   const other: LegalLocale = locale === 'he' ? 'en' : 'he';
   return (
-    <div dir={locale === 'he' ? 'rtl' : 'ltr'} lang={locale} className="min-h-[100dvh] bg-[#FBF1EC] px-4 py-8 text-[#3A3B45]" data-testid={`legal-${page}`}>
+    <div dir={locale === 'he' ? 'rtl' : 'ltr'} lang={locale} className="min-h-[100dvh] bg-[#F6F5F1] px-4 py-8 text-[#3A3B45]" data-testid={`legal-${page}`}>
       <article className="mx-auto max-w-[720px] rounded-[24px] bg-white p-6 md:p-10">
         <div className="mb-4 flex items-center justify-between gap-3">
-          <Link href="/" className="text-[15px] font-black text-[#23208F]">{all.brand}</Link>
-          <Link href={`${path}?lang=${other}`} hrefLang={other} className="min-h-[44px] content-center text-[14px] font-bold text-[#23208F] underline underline-offset-2">
+          <Link href="/"><Image src="/images/madregot-club-logo.png" alt={all.brand} width={130} height={34} className="h-[34px] w-auto" /></Link>
+          <Link href={`${path}?lang=${other}`} hrefLang={other} className="min-h-[44px] content-center text-[14px] font-bold text-[#1D1E26] underline underline-offset-2">
             {copy.switchTo}
           </Link>
         </div>
         <h1 className="text-[28px] font-black leading-tight text-[#1D1E26]">{copy.title}</h1>
-        <p className="mt-1 text-[13px] text-[#5B5F73]">{copy.updated}</p>
+        <p className="mt-1 text-[13px] text-[#55555B]">{copy.updated}</p>
         <p className="mt-4 text-[16px] leading-relaxed">{copy.intro}</p>
         {copy.sections.map((s) => (
           <section key={s.title} className="mt-6">
@@ -73,12 +74,12 @@ export function LegalPage({ locale, page, path }: { locale: LegalLocale; page: '
         ))}
         {copy.privacyLink && (
           <p className="mt-6">
-            <Link href={`/privacy?lang=${locale}`} className="inline-block min-h-[44px] content-center text-[15px] font-bold text-[#23208F] underline underline-offset-2">{copy.privacyLink}</Link>
+            <Link href={`/privacy?lang=${locale}`} className="inline-block min-h-[44px] content-center text-[15px] font-bold text-[#1D1E26] underline underline-offset-2">{copy.privacyLink}</Link>
           </p>
         )}
-        <section className="mt-8 rounded-[16px] bg-[#FBF6F3] p-4">
+        <section className="mt-8 rounded-[16px] bg-[#F6F5F1] p-4">
           <h2 className="text-[16px] font-bold text-[#1D1E26]">{all.contactLabel}</h2>
-          <a href={`mailto:${all.contactEmail}`} className="mt-1 inline-block min-h-[44px] content-center text-[16px] font-bold text-[#23208F] underline underline-offset-2">
+          <a href={`mailto:${all.contactEmail}`} className="mt-1 inline-block min-h-[44px] content-center text-[16px] font-bold text-[#1D1E26] underline underline-offset-2">
             <bdi dir="ltr">{all.contactEmail}</bdi>
           </a>
         </section>

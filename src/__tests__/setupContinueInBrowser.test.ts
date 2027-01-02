@@ -11,7 +11,7 @@ import { remainingSteps, type SetupFacts } from '@/lib/setup/gate';
  */
 const src = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 // A Safari tab on an iPhone, every other step done.
-const tab: SetupFacts = { installed: false, phone: true, strava: true, garmin: false, noWatch: true, push: true, birthDate: '1990-03-14', heightCm: 178, sizes: ['M', 'M', 'S', '39-42', '43'], detailsConfirmed: true };
+const tab: SetupFacts = { installed: false, phone: true, push: true, birthDate: '1990-03-14', heightCm: 178, sizes: ['M', 'M', 'S', '39-42', '43'], detailsConfirmed: true };
 
 describe('continue in the browser', () => {
   it('an existing member without the fact behaves as before: the install step blocks', () => {
@@ -25,7 +25,7 @@ describe('continue in the browser', () => {
     expect(remainingSteps(afterReload)).toEqual([]);
   });
   it('does not pass anything but the install step', () => {
-    expect(remainingSteps({ ...tab, browserChosen: true, noWatch: false })).toEqual(['watch']);
+    expect(remainingSteps({ ...tab, browserChosen: true, push: false })).toEqual(['push']);
     expect(remainingSteps({ ...tab, browserChosen: true, heightCm: null })).toEqual(['details']);
   });
   it('a device that later installs (standalone) is fine either way', () => {

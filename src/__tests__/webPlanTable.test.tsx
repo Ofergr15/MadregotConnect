@@ -209,6 +209,6 @@ it('off: the table as before', async () => {
 it('the notes keep a width of their own on a narrow computer screen: the table scrolls', async () => {
   await table();
   const t = document.querySelector('table')!;
-  expect(t.className).toContain('min-w-[70rem]');
+  expect(t.className).toContain('min-w-[62rem]');
   expect(t.parentElement!.className).toContain('overflow-x-auto');
 });

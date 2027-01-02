@@ -39,7 +39,6 @@ function fakeDb() {
     from(table: string) {
       const f: Record<string, unknown> = {};
       let patch: Record<string, unknown> | null = null;
-      let orFilter = '';
       let selected = false;
       const run = () => {
         if (table === 'email_log') {
@@ -49,9 +48,9 @@ function fakeDb() {
         if (table === 'academy_candidates' && patch && 'form_mail_claimed_at' in patch) {
           if (!claimColumn) return { data: null, error: { code: 'PGRST204', message: "Could not find the 'form_mail_claimed_at' column" } };
           // Atomic compare-and-set: evaluated and applied in one synchronous step.
-          const since = /form_mail_claimed_at\.lt\.(.+)$/.exec(orFilter)![1];
           const cur = card.form_mail_claimed_at as string | null | undefined;
-          if (f.id === 'cand-1' && (cur == null || cur < since)) {
+          const since = f['form_mail_claimed_at<'] as string | undefined;
+          if (f.id === 'cand-1' && (since === undefined ? cur == null : cur != null && cur < since)) {
             card.form_mail_claimed_at = patch.form_mail_claimed_at;
             return { data: selected ? [{ id: 'cand-1' }] : null, error: null };
           }
@@ -63,7 +62,8 @@ function fakeDb() {
         select: () => { if (patch) selected = true; return chain; },
         eq: (k: string, v: unknown) => { f[k] = v; return chain; },
         gte: (k: string, v: unknown) => { f[`${k}>=`] = v; return chain; },
-        or: (s: string) => { orFilter = s; return chain; },
+        is: () => chain,
+        lt: (k: string, v: unknown) => { f[`${k}<`] = v; return chain; },
         limit: () => chain,
         update: (p: Record<string, unknown>) => { patch = p; return chain; },
         insert: () => chain,
