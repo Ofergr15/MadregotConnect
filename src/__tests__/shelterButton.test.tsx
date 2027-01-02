@@ -52,9 +52,11 @@ describe('the red shelter button', () => {
     await draw(); fireEvent.click(screen.getByTestId('shelter-button')); await stand(32.101, 34.818);
     expect(screen.getByTestId('shelter-first').textContent).toContain('בשטח פתוח שוכבים ומגינים על הראש');
   });
-  it('outside Tel Aviv: the national map', async () => {
-    await draw(); fireEvent.click(screen.getByTestId('shelter-button')); await stand(31.25, 34.79);
-    expect(screen.getByTestId('shelter-first').getAttribute('href')).toContain('govmap.gov.il');
+  it('outside Tel Aviv, one street over the border too: a search, never a shelter of ours', async () => {
+    await draw(); fireEvent.click(screen.getByTestId('shelter-button')); await stand(32.0925, 34.811);
+    const href = screen.getByTestId('shelter-first').getAttribute('href')!;
+    expect(href).toContain('google.com/maps/search/?api=1&query=');
+    expect(href).not.toContain('32.09');
   });
   it('no permission: says so, and the instructions are there', async () => {
     await draw(); fireEvent.click(screen.getByTestId('shelter-button'));
