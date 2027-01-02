@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { ownLogins } from '@/lib/admin/logins';
+import { sleepingBehind } from '@/lib/admin/sleeping-accounts';
 import { eraseSignInsAt } from '@/lib/auth/sign-in-erase';
 import { easyWeekEnds } from '@/lib/plans/easy-week-end';
 import { eraseStoredIds } from '@/lib/account/stored-ids';
@@ -93,6 +94,9 @@ export async function softRemove(db: SupabaseClient, athleteId: string, actorId:
 export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: string | null; strava_athlete_id: number | null }, actorId: string | null = null): Promise<PurgeReport & { ok: boolean; error?: string; code?: 'trainees_not_released' | 'blocked' }> {
   const removed: Record<string, number> = {};
   const failed: string[] = [];
+  // Their second account, which staff joined into this one. First: it stops here and the admin presses again, or it is gone.
+  const second = await purgeSleeping(db, a.id, actorId);
+  if (second) return { ok: false, error: second, removed, failed: [second], authUsers: 0 };
   // Forms on their address that may be somebody else's: nothing is deleted.
   const own21 = await youthFormsToErase(db, a.id, [a.email]);
   if (own21.error) return { ok: false, error: own21.error, removed, failed: [own21.error], authUsers: 0 };
@@ -143,6 +147,19 @@ export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: s
   if (authError) failed.push(`auth: ${authError}`);
   failed.push(...(await eraseSignInsAt(db, [a.email, stravaLoginEmail(a.strava_athlete_id)])));
   return { ok: true, removed, failed, authUsers };
+}
+
+/** The accounts that sleep behind this one (lib/admin/sleeping-accounts) are the same person's: all of each goes. What stopped it, or null. */
+export async function purgeSleeping(db: SupabaseClient, keptId: string, actorId: string | null = null): Promise<string | null> {
+  try {
+    for (const s of await sleepingBehind(db, keptId)) {
+      const r = await purgeAthlete(db, s, actorId);
+      if (!r.ok || r.failed.length) return `second account: ${r.error ?? r.failed.join('; ')}`;
+    }
+    return null;
+  } catch (err) {
+    return `second account: not read (${(err as { code?: string } | null)?.code ?? 'no code'})`;
+  }
 }
 
 /** The address a Strava sign-in creates for this athlete (migration 084), or null. */

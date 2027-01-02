@@ -13,11 +13,12 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { groupDisplayName } from '@/lib/utils';
 import { youthAthleteIds } from '@/lib/youth/world';
+import { accountJoins, joinedFor, saidDifferent } from './account-join-server';
 import type { InquiriesAccess } from './inquiries-access';
 import { TWIN_ASIDE_REASON, type Lead } from './leads';
 import { NotRead, readInquiries, type InquiryRows } from './leads-server';
 import { answersOfClub, askedOfAcademy, askedOfClub, type FormReads } from './signup-answers';
-import { findTwins, mayTake, pairKey, TWIN_FIELDS, UNDO_DAYS, waitsForUs, type Twin, type TwinField, type TwinForm } from './signup-twins';
+import { findTwins, mayTake, pairKey, TWIN_FIELDS, UNDO_DAYS, waitsForUs, type Twin, type TwinField, type TwinForm, type TwinLead } from './signup-twins';
 
 /**
  * Joining two sign-ups of one person (Ofer, 2.1.2027). Always a person's decision, and nothing is sent to anybody.
@@ -55,25 +56,29 @@ const mayUndo = (d: Decision, now: number) => Date.parse(undoUntil(d)) > now;
 
 // ── THE MARK ON THE LIST ─────────────────────────────────────────────────────
 
-export interface TwinMarks { twins: Map<string, Twin[]>; merged: Map<string, Array<{ id: string; ref: string; at: string; undoUntil: string | null }>> }
+export interface TwinMarks { twins: Map<string, Twin[]>; accounts: Map<string, ReturnType<typeof joinedFor>>; merged: Map<string, Array<{ id: string; ref: string; at: string; undoUntil: string | null }>> }
 
 /** For the list of 'פניות', over everybody in it and before it is narrowed to a stage. Throws when something was not read. */
-export async function twinMarks(db: Db, read: Pick<InquiryRows, 'leads' | 'approved' | 'under21' | 'compare'>): Promise<TwinMarks> {
-  const [made, youth, test] = await Promise.all([decisions(db), youthAthleteIds(db as never), testAccountIds(db as never, { orThrow: true })]);
+export async function twinMarks(db: Db, read: Pick<InquiryRows, 'leads' | 'approved' | 'under21' | 'compare'>, accountsOn = false): Promise<TwinMarks> {
+  const [made, joins, youth, test] = await Promise.all([decisions(db), accountJoins(db), youthAthleteIds(db as never), testAccountIds(db as never, { orThrow: true })]);
   if (youth.failed) throw new NotRead('who is under 21');
   const out = (id: string) => youth.ids.has(id) || test.has(id);
   const leads = read.leads.filter((l) => !read.under21.has(l.ref) && !l.athleteIds.some(out));
+  const asleep = new Set(joins.flatMap((j) => (j.verdict === 'joined' && j.other_id ? [j.other_id] : [])));
   const twins = findTwins({
-    leads, members: read.compare.members.filter((m) => !out(m.id)), approved: read.approved, left: read.compare.left,
+    leads, members: read.compare.members.filter((m) => !out(m.id) && !asleep.has(m.id)), approved: read.approved, left: read.compare.left,
     different: new Set(made.filter((d) => d.verdict === 'different').map((d) => pairKey(d.kept_ref, d.other_ref))),
+    ...(accountsOn ? { accounts: { different: (member: string, l: TwinLead) => saidDifferent(joins, member, l.athleteIds, l.refs) } } : {}),
   });
   const now = Date.now();
+  const accounts: TwinMarks['accounts'] = new Map();
+  for (const l of accountsOn ? leads : []) { const mine = joinedFor(joins, l.athleteIds, now); if (mine.length) accounts.set(l.ref, mine); }
   const merged: TwinMarks['merged'] = new Map();
   for (const l of leads) {
     const mine = made.filter((d) => d.verdict === 'merged' && l.refs.includes(d.kept_ref));
     if (mine.length) merged.set(l.ref, mine.map((d) => ({ id: d.id, ref: d.other_ref, at: d.decided_at, undoUntil: mayUndo(d, now) ? undoUntil(d) : null })));
   }
-  return { twins, merged };
+  return { twins, accounts, merged };
 }
 
 // ── THE TWO FORMS ────────────────────────────────────────────────────────────

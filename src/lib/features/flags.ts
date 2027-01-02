@@ -2054,6 +2054,10 @@ export const FEATURES = {
    *  app's own question before a second request (lib/admin/signup-twins.ts, api/admin/signup-twins). Needs `native_inquiries_card` and, for the
    *  answers, supabase/drafts/signup_twins.NOT-RUN.sql. Off = no mark, and the route is a 404. */
   native_mgmt_signup_twins: { label: 'הרשמות: "אולי אותו אדם", השוואה ואיחוד של הרשמה כפולה (אפליקציה)', defaultEnabled: false },
+  /** One person with two accounts: the two side by side, the account with the history stays, the other goes to sleep, and the way back for 30 days
+   *  (lib/admin/account-join.ts, api/admin/account-join). Admins only. Needs `native_mgmt_signup_twins`, and supabase/drafts/account_joins.NOT-RUN.sql
+   *  to join. Off = the mark leads to the member's profile, and the route is a 404. */
+  native_mgmt_account_join: { label: 'הרשמות: איחוד של חשבון שני לחשבון הקיים של אותו אדם, עם ביטול (אפליקציה)', defaultEnabled: false },
   /** Row 82: somebody who left the academy reads the old conversation with their coaches, and no longer writes in it
    *  (api/academy/threads/messages). Club scope: only the club row counts. */
   academy_left_read_only: { label: 'אקדמיה: מי שעזבו קוראים את השיחה הישנה ולא כותבים בה (כל המועדון)', defaultEnabled: false },

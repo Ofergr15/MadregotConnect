@@ -70,16 +70,19 @@ export function findTwins(input: {
   leads: readonly TwinLead[]; members: readonly TwinMember[]; approved: ReadonlySet<string>;
   /** By `signup:<id>`: the address left after a Strava sign-in. */
   left: ReadonlyMap<string, string>; different: ReadonlySet<string>;
+  /** `native_mgmt_account_join` on: also somebody who was let in and has another account. Asked per pair: did somebody say these are two people? */
+  accounts?: { different: (member: string, lead: TwinLead) => boolean };
 }): Map<string, Twin[]> {
   const live = input.leads.filter((l) => !l.tracks.includes('u21') && !['rejected', 'archived'].includes(l.stage));
   const leadKeys = new Map(live.map((l) => [l.ref, keysOf(l.name, l.phone, l.emails, l.refs.flatMap((r) => input.left.get(r) ?? []))]));
   const memberKeys = input.members.map((m) => ({ m, k: keysOf(m.name, m.phone, [m.email], []) }));
   const out = new Map<string, Twin[]>();
   for (const l of live) {
-    if (!waitsForUs(l, input.approved)) continue;
+    const waits = waitsForUs(l, input.approved);
+    if (!waits && !(input.accounts && l.athleteIds.length === 1 && input.approved.has(l.athleteIds[0]))) continue;
     const mine = leadKeys.get(l.ref)!;
     const found: Twin[] = [];
-    for (const o of live) {
+    for (const o of waits ? live : []) {
       // Somebody who is in is found below, as a member.
       if (o.ref === l.ref || !waitsForUs(o, input.approved)) continue;
       if (l.refs.some((a) => o.refs.some((b) => input.different.has(pairKey(a, b))))) continue;
@@ -87,9 +90,10 @@ export function findTwins(input: {
       if (hit) found.push({ kind: 'signup', ref: o.ref, athleteId: o.athleteId, name: o.name, track: o.track, since: o.since, ...hit });
     }
     for (const { m, k } of memberKeys) {
-      if (l.athleteIds.includes(m.id)) continue;
+      if (l.athleteIds.includes(m.id) || input.accounts?.different(m.id, l)) continue;
       const hit = compare(mine, k);
-      if (hit) found.push({ kind: 'member', ref: null, athleteId: m.id, name: m.name ?? '—', track: null, since: null, ...hit });
+      // Two members with one phone are a family, and both were let in: not worth a mark.
+      if (hit && (waits || !hit.otherName)) found.push({ kind: 'member', ref: null, athleteId: m.id, name: m.name ?? '—', track: null, since: null, ...hit });
     }
     if (found.length) out.set(l.ref, found.sort((a, b) => Number(a.otherName) - Number(b.otherName) || b.reasons.length - a.reasons.length));
   }

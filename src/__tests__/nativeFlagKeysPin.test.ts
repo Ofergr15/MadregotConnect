@@ -404,6 +404,7 @@ const NATIVE_KEYS = [
   'native_mgmt_applicant_decide',
   'native_mgmt_status_filter',
   'native_mgmt_signup_twins',
+  'native_mgmt_account_join',
   'native_feed_filter_simple',
   'native_feed_levels_staff',
   'native_runner_card_week_row',

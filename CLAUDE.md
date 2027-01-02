@@ -1252,6 +1252,12 @@ admin**. `/api/admin/signup-twins` shows two waiting sign-ups side by side and j
 or the archive with `TWIN_ASIDE_REASON`), and chosen details **change places** between the two rows, so the way back (30 days) is the same change again and no copy is kept. An academy
 form needs the academy manager. An account somebody was let in with is never joined here. Contract `docs/native-contracts/signup-twins.md`, pinned by `src/__tests__/signupTwins.test.ts`.
 
+Recorded change, **2027-01-02** (the second stage of the same; flag `native_mgmt_account_join`, **default off**, needs the one above and `supabase/drafts/account_joins.NOT-RUN.sql`): one person with two
+**accounts**. `/api/admin/account-join`, **admins only**. The account with the history stays as it is; the other goes to sleep (`removed`, no leaving date) and **nothing is deleted**, unlike `merge_athlete_rows`.
+All of it is one database function, and the way back (30 days) is exact. An address moves only when it was **proven** (a mailed code or a sign-in): whoever holds it opens the account that stays.
+An account with any right never sleeps. A deletion of the account takes the sleeping one along (`purgeSleeping`). A new table that holds what a person did goes into the list in `join_accounts`.
+Contract `docs/native-contracts/account-join.md`, pinned by `src/__tests__/accountJoin.test.ts`.
+
 Recorded change, **2027-01-01** (Ofer: one sign-up form; nothing new is read by anybody): while `web_signup_v3` is on, `SignupFlow` is the site's only
 sign-up. `/academy-register` keeps its address (sent links, the iPhone app's list) and draws it through `AcademySwitch`; a personal `?i=` link gets the two
 academy tracks and sends its `inviteToken`, and only a card that is `existing` or `imported` still gets the academy's own page. `/academy` and `/join/onboard`

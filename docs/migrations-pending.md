@@ -150,6 +150,7 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | none yet | `supabase/drafts/signup_twins.NOT-RUN.sql` | signup twins | `signup_twins` (two refs, what was decided, by whom and when; no personal data) | **A draft without a number; not applied**, so not in `expected-schema.json`. **After `u21_joined_and_moves`.** Before it: the marks are shown, and a decision answers 503 `unavailable` with nothing changed. No existing row changes. Service role only. |
+| none yet | `supabase/drafts/account_joins.NOT-RUN.sql` | account join | `account_joins` (ids, which details changed places, which rows moved; no personal data), functions `join_accounts` and `undo_account_join`, and a trigger on `athletes.status` that acts only on a sleeping account | **A draft without a number; not applied. After the one above.** Before it: joining answers 503 `unavailable` with nothing changed. Tried on a scratch Postgres 16 with made-up rows: after the way back every table is as it was. Service role only. |
 
 ## 31.12 — private messages between members (switch `native_member_chat`, default off)
 
