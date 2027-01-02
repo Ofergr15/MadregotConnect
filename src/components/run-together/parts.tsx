@@ -13,10 +13,10 @@ import { paceMatch, type MeetupPerson, type RunMeetup } from '@/lib/runs/meetups
 // pack is its colour — on the card's edge, the pin and every face's ring — so where,
 // which pack and who read at a glance (Ofer, 2026-10-19).
 
-export const packHex = (pack: number | null | undefined) => (pack && pack >= 1 && pack <= 3 ? GROUP_HEX[pack - 1] : '#9A9BA5');
+export const packHex = (pack: number | null | undefined) => (pack && pack >= 1 && pack <= 4 ? GROUP_HEX[pack - 1] : '#9A9BA5');
 /** A pack's colour as text, and what is written on a fill of it. */
-export const packInk = (pack: number | null | undefined) => (pack && pack >= 1 && pack <= 3 ? GROUP_INK_HEX[pack - 1] : '#9A9BA5');
-export const packOn = (pack: number | null | undefined) => (pack && pack >= 1 && pack <= 3 ? GROUP_ON_HEX[pack - 1] : '#ffffff');
+export const packInk = (pack: number | null | undefined) => (pack && pack >= 1 && pack <= 4 ? GROUP_INK_HEX[pack - 1] : '#9A9BA5');
+export const packOn = (pack: number | null | undefined) => (pack && pack >= 1 && pack <= 4 ? GROUP_ON_HEX[pack - 1] : '#ffffff');
 const PACK_TINT: Record<number, { bg: string; ink: string }> = {
   1: { bg: '#E4F5EA', ink: '#0E6B32' },
   2: { bg: `${GROUP_HEX[1]}26`, ink: GROUP_INK_HEX[1] },

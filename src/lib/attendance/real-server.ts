@@ -102,7 +102,7 @@ export async function presenceBetween(db: Db, from: string, to: string): Promise
 }
 
 export interface RosterEntry { id: string; name: string; /** As on Person. They stay on the academy's list: an app that does not know this field still shows them. */ online?: true }
-export type Roster = Record<'1' | '2' | '3' | 'academy', RosterEntry[]>;
+export type Roster = Record<'1' | '2' | '3' | 'academy', RosterEntry[]> & { 4?: RosterEntry[] };
 
 /**
  * Who a coach can mark: every ACTIVE, approved member, by pack (academy apart, as in
@@ -116,15 +116,16 @@ export async function activeRoster(db: Db): Promise<Roster | null> {
   ]);
   if (error) return null;
   const gname = new Map(((groups || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
-  const out: Roster = { 1: [], 2: [], 3: [], academy: [] };
+  const out: Roster = { 1: [], 2: [], 3: [], 4: [], academy: [] };
   for (const a of (rows || []) as Array<{ id: string; name: string | null; group_id: string | null; is_academy: boolean | null; status: string | null; approved: boolean | null }>) {
     if (a.approved === false || a.status !== 'active') continue;
     const entry = { id: a.id, name: (a.name || '').trim() };
     if (a.is_academy) { out.academy.push(entry); continue; }
     const g = a.group_id ? resolveGroup(gname.get(a.group_id) || '') : null;
-    const pack = g && g.index >= 0 && g.index < 3 ? (String(g.index + 1) as '1' | '2' | '3') : null;
-    if (pack) out[pack].push(entry);
+    const pack = g && g.index >= 0 ? (String(g.index + 1) as '1' | '2' | '3' | '4') : null;
+    if (pack) out[pack]!.push(entry);
   }
-  for (const k of Object.keys(out) as Array<keyof Roster>) out[k].sort((x, y) => x.name.localeCompare(y.name, 'he'));
+  for (const k of Object.keys(out) as Array<keyof Roster>) out[k]!.sort((x, y) => x.name.localeCompare(y.name, 'he'));
+  if (!out[4]?.length) delete out[4]; // the fourth pack has a row once somebody is in it
   return out;
 }

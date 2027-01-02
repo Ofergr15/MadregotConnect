@@ -234,7 +234,8 @@ const config: Config = {
         'accent-red-ink': '#8F2B2B', // 6.03:1 on its own /20 over card, 5.51:1 over page
         // Pack 2, the class twins of GROUP_HEX[1] and GROUP_INK_HEX[1] in src/lib/utils.ts (28.12, ticket 164): the app's yellow,
         // and the ink for text on it or on white. packTwoColour.test.ts holds the two files together.
-        pack: { 2: '#EAB308', '2-ink': '#854D0E' },
+        // Pack 4 (2.1.2027) is GROUP_HEX[3]; its ink is darker for text on its own wash.
+        pack: { 2: '#EAB308', '2-ink': '#854D0E', 4: '#0E7490', '4-ink': '#0E7490' },
         // The league table's tints, read off the frame's rgba() row fills. Squad colour comes from resolveGroup() at
         // runtime. `band-2` was pack 2's colour until 28.12; it is only the app's sky blue now (notices, icons, academy
         // hints), and nothing of a pack may use it.

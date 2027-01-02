@@ -1,5 +1,5 @@
 import type { createServerClient } from '@/lib/supabase/server';
-import { addDaysToDateStr, planWeekStartOf, resolveGroup } from '@/lib/utils';
+import { addDaysToDateStr, listOfIndex, planWeekStartOf, resolveGroup } from '@/lib/utils';
 import type { Lane } from '@/lib/academy/group-lane';
 import { COACH_ID } from '@/lib/constants';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
@@ -95,14 +95,13 @@ export function noClubWeek(who: { is_academy?: boolean | null; group_id?: string
   return isAcademyOnly({ is_academy: who.is_academy, group_id: packAsWritten(history, who.group_id ?? null, weekStart) });
 }
 
-/** Group name → lane, the same rule every reader used: unknown is lane 2. */
+/** Group name → the list it reads, the same rule every reader used: unknown is 2, and the fourth pack's is 3. */
 export function laneOfName(name: string | null | undefined): Lane {
-  const index = resolveGroup(name).index;
-  return (index >= 0 ? index + 1 : 2) as Lane;
+  return listOfIndex(resolveGroup(name).index) ?? 2;
 }
 
 /** The pack's number as its runner is told it. The fourth pack (pace-group.ts) runs pack 3's list and is still called 4. */
-export const calledPack = (name: string | null | undefined): Lane | 4 => (/(?:group|דבוקה)[ -]?4(?!\d)/i.test(name ?? '') ? 4 : laneOfName(name));
+export const calledPack = (name: string | null | undefined): Lane | 4 => (resolveGroup(name).index === 3 ? 4 : laneOfName(name));
 
 const isMissingTable = (error: { code?: string; message?: string } | null) =>
   !!error && (error.code === 'PGRST205' || error.code === '42P01' || /athlete_pack_history/i.test(error.message || ''));

@@ -4,8 +4,8 @@
 //
 // Units, as everywhere: distance METERS, duration SECONDS, pace SECONDS PER KM.
 
-export type Pack = 1 | 2 | 3;
-export const PACKS: Pack[] = [1, 2, 3];
+export type Pack = 1 | 2 | 3 | 4;
+export const PACKS: Pack[] = [1, 2, 3, 4];
 
 /** One run of the session, as the API ships it. */
 export interface PackRun {
@@ -81,7 +81,7 @@ export function initialState(): StoryState {
     show: { pill: true, date: true, title: true, name: false, chartName: false },
     logo: { kind: 'badge', color: 'white' },
     assign: {},
-    packs: { 1: newPack(), 2: newPack(), 3: newPack() },
+    packs: { 1: newPack(), 2: newPack(), 3: newPack(), 4: newPack() },
   };
 }
 

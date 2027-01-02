@@ -82,7 +82,7 @@ export function CoachWeek() {
                   <span className="text-ink-500"><b className="text-[17px] font-black text-ink-900"><B>{p.km}</B></b> {t('kmUnit')} · {t.rich('runners', { count: p.runners, b })}</span>
                 </div>
                 <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-page">
-                  <i className={cn('block h-full rounded-full', p.pack === 'A' ? 'bg-[#C2410C]' : p.pack === 'B' ? 'bg-brand-600' : 'bg-accent-900')} style={{ width: `${(p.km / maxKm) * 100}%` }} />
+                  <i className={cn('block h-full rounded-full', p.pack === 'A' ? 'bg-[#C2410C]' : p.pack === 'B' ? 'bg-brand-600' : p.pack === 'D' ? 'bg-pack-4' : 'bg-accent-900')} style={{ width: `${(p.km / maxKm) * 100}%` }} />
                 </div>
               </div>
             ))}

@@ -23,7 +23,7 @@ interface Board {
   viewer: (MeetupPerson & { pace: string | null }) | null;
   spots: Spot[];
 }
-type Filter = 'all' | 1 | 2 | 3 | 'pace';
+type Filter = 'all' | 1 | 2 | 3 | 4 | 'pace';
 
 export default function RunTogetherPage() {
   return <Suspense fallback={<div className="flex justify-center py-16"><Spinner /></div>}><Board /></Suspense>;
@@ -47,7 +47,7 @@ function Board() {
     : filter === 'pace' ? ['close', 'near'].includes(paceMatch(m.plannedPace, myPace) ?? '')
       : m.pack === filter), [all, filter, myPace]);
   const counts = useMemo(() => ({
-    1: all.filter((m) => m.pack === 1).length, 2: all.filter((m) => m.pack === 2).length, 3: all.filter((m) => m.pack === 3).length,
+    1: all.filter((m) => m.pack === 1).length, 2: all.filter((m) => m.pack === 2).length, 3: all.filter((m) => m.pack === 3).length, 4: all.filter((m) => m.pack === 4).length,
     pace: all.filter((m) => ['close', 'near'].includes(paceMatch(m.plannedPace, myPace) ?? '')).length,
   }), [all, myPace]);
   const runners = new Set(all.flatMap((m) => m.going.map((p) => p.id))).size;
@@ -67,7 +67,7 @@ function Board() {
   const filters = (
     <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1.5">
       {chip('all', t('allPacks'))}
-      {([1, 2, 3] as const).map((p) => chip(p, <><i className="h-2.5 w-2.5 rounded-full" style={{ background: packHex(p) }} />{t('packChip', { pack: p })}</>, counts[p]))}
+      {([1, 2, 3, 4] as const).filter((p) => p < 4 || counts[p] > 0).map((p) => chip(p, <><i className="h-2.5 w-2.5 rounded-full" style={{ background: packHex(p) }} />{t('packChip', { pack: p })}</>, counts[p]))}
       {myPace && chip('pace', t('myPaceChip'), counts.pace)}
     </div>
   );

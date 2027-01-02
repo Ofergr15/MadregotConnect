@@ -64,7 +64,7 @@ import type { StepOrigin } from '@/lib/plans/step-tree';
 import { undoAutoFixes } from '@/lib/plans/auto-fix';
 import { weekSaves } from '@/lib/plans/week-saves';
 import { weekSender, type Stopped, type SaveHow } from '@/lib/plans/week-sender';
-import { clubPaceGroupOf } from '@/lib/plans/pace-group';
+import { clubPaceGroupOf, packIndexOf } from '@/lib/plans/pace-group';
 import {
   planDaysOf,
   selectedDayCountOf,
@@ -401,16 +401,16 @@ export default function WeeklyPlannerPage() {
     return activeAthletes.filter((a) => personMatches(a.name, q, a.email));
   }, [activeAthletes, athleteSearch]);
 
-  // The club as the picker draws it: pack 1..3 fastest first, the same order as the labels.
-  // Anyone not in pace group 1–3 is drawn as `outOfPack` — shown, unchecked, never sent
+  // The club as the picker draws it: pack 1..4 fastest first, the same order as the labels.
+  // Anyone in none of them is drawn as `outOfPack` — shown, unchecked, never sent
   // the club week (2026-12-01) — instead of being folded into pack 2.
   const roster = useMemo<RosterPerson[]>(() => {
-    // While the groups are unclear (not exactly 3, or a goal that isn't a time) the resolver
+    // While the groups are unclear (not 3 or 4, or a goal that isn't a time) the resolver
     // answers the old mapping — group2 default included — so nobody is drawn out of pack.
     return activeAthletes.map((a) => {
       const key = clubPaceGroupOf(groups, a.group_id);
       const outOfPack = key === null;
-      const pack = (key === 'group1' ? 0 : key === 'group3' ? 2 : 1) as 0 | 1 | 2;
+      const pack = outOfPack ? 1 : packIndexOf(groups, a.group_id);
       return { id: a.id, name: a.name, pack, hasWatch: !!a.hasGarmin, ...(outOfPack ? { outOfPack } : {}) };
     }).sort((x, y) => Number(!!x.outOfPack) - Number(!!y.outOfPack) || x.pack - y.pack || x.name.localeCompare(y.name));
   }, [activeAthletes, groups]);

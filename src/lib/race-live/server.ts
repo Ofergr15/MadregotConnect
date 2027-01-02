@@ -443,7 +443,7 @@ export interface BoardRunner {
   liveTrack: { set: boolean; state: string | null } | null;
 }
 
-/** Club squad name → 1/2/3 (resolveGroup index 0..2); anything else → null. */
+/** Club squad name → 1 to 4 (resolveGroup index + 1); anything else → null. */
 function clubGroupOf(name: string | null | undefined): number | null {
   if (!name) return null;
   const i = resolveGroup(name).index;

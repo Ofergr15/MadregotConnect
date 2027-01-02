@@ -21,7 +21,7 @@ export function plannerUrl(who: WeekFor = {}, week?: string | null): string {
 }
 
 export interface GroupTargets {
-  packs: Array<{ to: string; pack: number; runners: number; own: boolean }>;
+  packs: Array<{ to: string; pack: number; withFourth?: number; runners: number; own: boolean }>;
   levels: Array<{ to: string; name: string; trainees: number }>;
   coaches: Array<{ to: string; name: string; mine: boolean; trainees: number }>;
 }

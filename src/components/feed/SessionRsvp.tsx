@@ -57,7 +57,7 @@ export function SessionRsvp({ weekStart, day, paces, whenLabel, onAnswered }: {
   const home = data.homeIndex >= 0 ? data.homeIndex : 0;
   const mine = data.mine;
   const going = mine?.attending ? mine.index : null;
-  const order = [home, ...[0, 1, 2].filter((i) => i !== home)];
+  const order = [home, ...data.packs.map((p) => p.index).filter((i) => i !== home)];
 
   const answer = async (attending: boolean, index: number) => {
     const athleteId = localStorage.getItem('athlete_id');
@@ -91,7 +91,8 @@ export function SessionRsvp({ weekStart, day, paces, whenLabel, onAnswered }: {
 
       <div className="space-y-2">
         {order.map((i) => {
-          const p = data.packs[i];
+          const p = data.packs.find((x) => x.index === i);
+          if (!p) return null;
           const hex = GROUP_HEX[i];
           const ink = GROUP_INK_HEX[i];
           const onHex = GROUP_ON_HEX[i];
@@ -112,7 +113,7 @@ export function SessionRsvp({ weekStart, day, paces, whenLabel, onAnswered }: {
                     {packLabel(i)}
                     {chosen && <span className="ms-1.5 rounded-pill px-1.5 py-px text-3xs font-extrabold" style={{ background: hex, color: onHex }}>✓ {t('coming')}</span>}
                   </span>
-                  {(isHome || chosen) && paces[i] && <span className="block text-2xs text-ink-400">{t('pace')} <bdi dir="ltr">{paces[i]}</bdi></span>}
+                  {(isHome || chosen) && paces[Math.min(i, 2)] && <span className="block text-2xs text-ink-400">{t('pace')} <bdi dir="ltr">{paces[Math.min(i, 2)]}</bdi></span>}
                 </span>
                 <Faces faces={p.faces} extra={extra} ring={chosen ? hex : undefined} />
                 <span className={cn('w-5 text-center text-sm font-extrabold', other ? 'text-ink-400' : 'text-ink-900')}>{p.count}</span>

@@ -141,7 +141,7 @@ export default function PackStoriesPage() {
   const pickDate = (d: string) => {
     setDate(d);
     // Hand assignments and picked runs belong to that day's runs; the look stays.
-    up(s => { s.assign = {}; s.packs = { 1: newPack(), 2: newPack(), 3: newPack() }; });
+    up(s => { s.assign = {}; s.packs = { 1: newPack(), 2: newPack(), 3: newPack(), 4: newPack() }; });
   };
 
   // The app scrolls an inner column, not the window, so bring the page's own top back.
@@ -175,7 +175,9 @@ export default function PackStoriesPage() {
 
   const cfg = S.packs[p], rs = runsFor(S, sess, p), sl = slots(S, sess, p), un = unassigned(S, sess), du = dups(S, sess);
   const summ = S.layout === 'summary', fr = chartRun(S, sess, p), max = LAYOUTS[S.layout].max;
-  const counts = PACKS.map(n => runsFor(S, sess, n).length);
+  // The fourth pack has a story only when somebody ran with it.
+  const shown = PACKS.filter(n => n < 4 || runsFor(S, sess, n).length > 0);
+  const counts = shown.map(n => runsFor(S, sess, n).length);
   const SHOW: Array<[keyof StoryState['show'], string]> = [
     ['pill', summ ? t('showPill') : t('showPillDate')],
     ...(summ ? [['date', t('showDate')] as [keyof StoryState['show'], string]] : []),
@@ -226,7 +228,7 @@ export default function PackStoriesPage() {
   const doShare = async () => {
     if (!scene) return;
     const files: File[] = [];
-    for (const n of X.all ? PACKS : [p]) {
+    for (const n of X.all ? shown : [p]) {
       if (X.variant === 'splits' && !chartRun(S, sess, n, 'laps')) continue;
       const blob = await toPngBlob(renderExport(scene, n, X.variant));
       files.push(new File([blob], `madregot-${sess.date}-pack${n}-${VARIANT_FILE[X.variant]}.png`, { type: 'image/png' }));
@@ -372,7 +374,7 @@ export default function PackStoriesPage() {
       <div className="card">
         {METRIC_ORDER[S.layout].map(k => {
           const on = cfg.metrics[S.layout].includes(k);
-          const dis = !on && !PACKS.some(n => metricAvailable(S, sess, n, k));
+          const dis = !on && !shown.some(n => metricAvailable(S, sess, n, k));
           return (
             <button key={k} className={`opt ${on ? 'on' : ''}`} disabled={dis} onClick={() => toggleMetric(k)}>
               <span className="ck">{on ? '✓' : ''}</span>
@@ -380,7 +382,7 @@ export default function PackStoriesPage() {
                 <span className="tt">{t(`metric_${k}`)}</span>
                 <span className="ds" style={{ display: 'block' }}>{t(`metricDesc_${k}`)}</span>
                 <span className="vals">
-                  {PACKS.map(n => (
+                  {shown.map(n => (
                     <span key={n}><i style={{ background: GROUP_HEX[n - 1] }} /><bdi dir="ltr">{metricPreview(S, sess, n, k)}</bdi></span>
                   ))}
                 </span>
@@ -401,7 +403,7 @@ export default function PackStoriesPage() {
             </span>
           </span>
         </button>
-        {cfg.chart && PACKS.map(n => {
+        {cfg.chart && shown.map(n => {
           const r = chartRun(S, sess, n);
           return (
             <button key={n} className="fr" disabled={!r} onClick={() => { up(s => { s.pack = n; }); setSheet({ kind: 'chart' }); }}>
@@ -465,7 +467,7 @@ export default function PackStoriesPage() {
   const captionBody = (
     <>
       <div className="sec">{t('captionPer')}</div>
-      {PACKS.map(n => (
+      {shown.map(n => (
         <div key={n} className="capin">
           <span className="dot" style={{ background: GROUP_HEX[n - 1] }} />
           <input className="inp" aria-label={t('captionFor', { n })} placeholder={t('pack', { n })} value={S.packs[n].caption}
@@ -504,7 +506,7 @@ export default function PackStoriesPage() {
         {days}
         <div className="sec">{t('whoRan')}</div>
         <div className="card">
-          {PACKS.map((n, i) => (
+          {shown.map((n, i) => (
             <div key={n} className="pk">
               <span className="dot" style={{ background: GROUP_HEX[n - 1] }} />
               <span className="n">{t('pack', { n })}</span>
@@ -541,7 +543,7 @@ export default function PackStoriesPage() {
     body = (
       <>
         <div className="ptabs">
-          {PACKS.map((n, i) => (
+          {shown.map((n, i) => (
             <button key={n} className={n === p ? 'on' : ''} onClick={() => up(s => { s.pack = n; })}>
               <span className="dot" style={{ background: GROUP_HEX[n - 1] }} />{t('pack', { n })} <small>{counts[i]}</small>
             </button>

@@ -75,7 +75,7 @@ async function clubInjured(db: Db, caller: VerifiedCaller, right: PackManageRigh
   }
 }
 
-/** Packs 1-3. null = this caller has nothing to do with them. */
+/** The club's packs, 1 to 4. null = this caller has nothing to do with them. */
 export async function clubPart(db: Db, caller: VerifiedCaller, rows: BothRow[], goals: Goals) {
   const right = await packManageRight(db, caller);
   const manager = isAcademyManager(caller) && !caller.viewingAsBy;
@@ -92,7 +92,7 @@ export async function clubPart(db: Db, caller: VerifiedCaller, rows: BothRow[], 
     return { count: all.length, people, notShown: all.length - people.length };
   };
   const ids = new Set(packs.map((g) => g.id));
-  // Somebody of a group that is none of packs 1-3 is in no row here, so not in the total either.
+  // Somebody of a group that is none of the club's packs is in no row here, so not in the total either.
   const here = members.filter((p) => p.group_id === null || ids.has(p.group_id));
   const injured = await clubInjured(db, caller, right, here);
   return {

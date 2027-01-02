@@ -78,7 +78,7 @@ describe('coach space model', () => {
   it('km by pack this week and the weekly series per pack', () => {
     const rows = [vol('a', 'SUB 2:30', [10, 20]), vol('b', 'SUB 2:30', [5, 15.4]), vol('c', 'SUB 2:45', [8, 0])];
     expect(kmByPack(rows)).toEqual([{ pack: 'A', km: 35, runners: 2 }]);
-    expect(packSeries(rows, 2)).toEqual({ A: [15, 35.4], B: [0, 0], C: [8, 0] });
+    expect(packSeries(rows, 2)).toEqual({ A: [15, 35.4], B: [0, 0], C: [8, 0], D: [0, 0] });
   });
   it('not run this week, with last week for context', () => {
     const out = notRunThisWeek([person('a'), person('c'), person('z')], [vol('a', 'SUB 2:30', [10, 20]), vol('c', 'SUB 2:45', [8, 0])]);
@@ -92,7 +92,7 @@ describe('coach space model', () => {
     );
     expect(rows.map((r) => r.person.id)).toEqual(['a', 'b', 'c']);
     expect(rows.filter((r) => matchesFilter(r, 'notRun')).map((r) => r.person.id)).toEqual(['b', 'c']);
-    expect(filterCounts(rows)).toEqual({ all: 3, A: 1, B: 1, C: 1, notRun: 2, pain: 1, noWatch: 1 });
+    expect(filterCounts(rows)).toEqual({ all: 3, A: 1, B: 1, C: 1, D: 0, notRun: 2, pain: 1, noWatch: 1 });
   });
   it('waiting feedback follows lib/feedback/waiting, oldest first', () => {
     const f = (id: string, over: Partial<FeedbackItem>): FeedbackItem => ({

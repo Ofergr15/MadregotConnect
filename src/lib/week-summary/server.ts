@@ -67,7 +67,7 @@ export async function readMe(db: Db, athleteId: string): Promise<{ name: string 
     groupNumberForAthlete(db as never, athleteId).catch(() => null),
   ]);
   const name = typeof data?.name === 'string' && data.name.trim() ? data.name.trim() : null;
-  return { name, group: group && group >= 1 && group <= 3 ? group : null };
+  return { name, group: group && group >= 1 && group <= 4 ? group : null };
 }
 
 // ── Settings ─────────────────────────────────────────────────────────────────

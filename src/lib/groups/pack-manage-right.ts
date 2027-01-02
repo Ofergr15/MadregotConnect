@@ -114,8 +114,8 @@ export async function surelyAdults(db: Db, ids: string[]): Promise<Set<string>> 
 /** Let in, and still here. */
 export const isMember = (p: Pick<Person, 'approved' | 'status'>): boolean => p.approved !== false && !['removed', 'inactive', 'invited'].includes(p.status ?? '');
 
-/** The club's packs 1-3, in their order. A group that is neither, the fourth pack and the reviewer's own included, is not one of them. */
-export async function clubPacks(db: Db): Promise<Array<PackRow & { n: 1 | 2 | 3 }>> {
+/** The club's packs, 1 to 3 and the fourth, in their order. Any other group, the reviewer's own included, is not one of them. */
+export async function clubPacks(db: Db): Promise<Array<PackRow & { n: 1 | 2 | 3 | 4 }>> {
   const [{ data, error }, testOnly] = await Promise.all([
     db.from('groups').select('id, name, pace_profile').eq('coach_id', COACH_ID).order('created_at', { ascending: true }),
     testOnlyGroupIds(db, { orThrow: true }),
@@ -123,10 +123,10 @@ export async function clubPacks(db: Db): Promise<Array<PackRow & { n: 1 | 2 | 3 
   if (error) throw error;
   const groups = (data ?? []) as PackRow[];
   const fourth = fourthPackId(groups.map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null, testOnly: testOnly.has(g.id) })));
-  return groups.filter((g) => !testOnly.has(g.id) && g.id !== fourth).flatMap((g) => {
+  return groups.filter((g) => !testOnly.has(g.id)).flatMap((g) => {
     const named = resolveGroup(g.name).index;
-    const n = named >= 0 ? named + 1 : packLaneOf(groups, testOnly, g.id)?.lane;
-    return n ? [{ ...g, n: n as 1 | 2 | 3 }] : [];
+    const n = g.id === fourth ? 4 : named >= 0 ? named + 1 : packLaneOf(groups, testOnly, g.id)?.lane;
+    return n ? [{ ...g, n: n as 1 | 2 | 3 | 4 }] : [];
   }).sort((a, b) => a.n - b.n);
 }
 
@@ -152,7 +152,7 @@ const clubPersonMoves = async (db: Db, p: Person, toGroupId: string | null): Pro
 };
 
 /**
- * May this academy manager move this club person between packs 1-3? null = yes. For the two routes that have a right of
+ * May this academy manager move this club person between the club's packs? null = yes. For the two routes that have a right of
  * their own (POST /api/admin/pack-move, approving a request to move), which ask it only where they would refuse, in their own words: `otherwise`.
  */
 export async function refuseClubPerson(db: Db, c: ManageCaller, athleteId: string, toGroupId: string | null, otherwise: string): Promise<Refusal> {
