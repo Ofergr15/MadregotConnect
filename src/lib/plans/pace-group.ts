@@ -97,18 +97,22 @@ export function paceGroupKeyFor(
 
 /**
  * Is the club's pace-group ordering trustworthy enough to drop people by it? Only when the
- * club has EXACTLY three groups and every goal reads as a time (`goalOf`), all different.
- * Two groups, a fourth group, a goal like "TBD" or two equal goals all make "fastest first"
+ * club has three groups, or those and the one fourth pack below, and every goal reads as a time (`goalOf`), all different.
+ * Two groups, a fifth group, a goal like "TBD" or two equal goals all make "fastest first"
  * a guess — and dropping a runner off the club week on a guess is worse than the old
  * `group2` default. Readers that would filter or clean check this first and refuse.
+ *
+ * THE FOURTH PACK (Ofer, 2.1.2027: one, opened by hand in the database). A plan has three lists, so the slowest of four
+ * packs runs pack 3's (as in `paceGroupMap`), and its own pace is in the step's text on every watch:
+ * "3:40 (3:50) ((4:00)) (((4:10)))". Its goal has to be the slowest: a faster one moves every pack after it.
  */
 export function clubPaceGroupsClear(groups: PaceGroupSource[]): boolean {
   // The App Review demo group is a row in `groups` too. Counted, it made "exactly three" false in
   // production (22.12) and quietly switched the rule off: runners with no pack got pack 2's week.
   const packs = groups.filter((g) => !g.testOnly);
-  if (packs.length !== 3) return false;
+  if (packs.length !== 3 && packs.length !== 4) return false;
   const goals = packs.map(goalOf);
-  return goals.every((g) => g !== NO_GOAL) && new Set(goals).size === 3;
+  return goals.every((g) => g !== NO_GOAL) && new Set(goals).size === packs.length;
 }
 
 /** A marathon goal outside these minutes is a typing mistake or another unit, not a pack's goal. */
@@ -120,7 +124,7 @@ const GOAL_MIN = 120, GOAL_MAX = 480;
  */
 export function clubPaceGoals(groups: PaceGroupSource[]): [number, number, number] | null {
   if (!clubPaceGroupsClear(groups)) return null;
-  const goals = sortByPaceGroup(groups.filter((g) => !g.testOnly)).map(goalOf);
+  const goals = sortByPaceGroup(groups.filter((g) => !g.testOnly)).map(goalOf).slice(0, 3);
   return goals.every((g) => g >= GOAL_MIN && g <= GOAL_MAX) ? (goals as [number, number, number]) : null;
 }
 
@@ -136,7 +140,7 @@ export class PaceGroupsUnclearError extends Error {
 }
 
 /**
- * The owner's rule (Ofer, 2026-12-01): ONLY runners in pace group 1, 2 or 3 receive the
+ * The owner's rule (Ofer, 2026-12-01): ONLY runners in pace group 1, 2 or 3 (and the fourth pack, on 3's list) receive the
  * club week. So for a CLUB week there is no `group2` default: an athlete with no group
  * (an academy-only trainee, someone not placed yet) or in a group the caller didn't load
  * gets `null` — they are skipped, never guessed into the middle pack.
@@ -158,7 +162,7 @@ export function clubPaceGroupOf(
   if (!clubPaceGroupsClear(groups)) return paceGroupKeyFor(packs, groupId);
   if (!groupId) return null;
   const i = sortByPaceGroup(packs).findIndex((g) => g.id === groupId);
-  return i === 0 ? 'group1' : i === 1 ? 'group2' : i === 2 ? 'group3' : null;
+  return i === 0 ? 'group1' : i === 1 ? 'group2' : i >= 2 ? 'group3' : null;
 }
 
 /** Why a club-week send left an athlete out — the `skipped` value in push-workouts' results. */

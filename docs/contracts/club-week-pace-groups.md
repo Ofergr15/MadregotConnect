@@ -12,7 +12,7 @@ fastest goal first (`sortByPaceGroup`, ties in `created_at` order), the first th
 **The demo group doesn't count** (22.12) — a group only test accounts are in (App Review, `testOnlyGroupIds`)
 is left out before the check below. It is a 4th row in production, and counting it switched the rule off.
 
-**Safety refusal** — `clubPaceGroupsClear(groups)`: only when the club has EXACTLY 3 groups and
+**Safety refusal** — `clubPaceGroupsClear(groups)`: only when the club has 3 groups (or 4: the slowest is the one fourth pack of 2.1.2027, and runs pack 3's list) and
 every goal reads as a time (all different). Otherwise (2 groups, 4 groups, a goal like "TBD") the
 fastest-first order is a guess, so `clubPaceGroupOf` answers the old mapping (`paceGroupKeyFor`,
 `group2` default included): the club week is sent as before, nobody dropped, and the cleanup

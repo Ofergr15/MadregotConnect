@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { noClubWeek, packOn, laneOfName, PACK_HISTORY_EPOCH, type PackHistoryRow } from '@/lib/groups/pack-history';
+import { noClubWeek, packOn, laneOfName, PACK_HISTORY_EPOCH, type PackHistoryRow, calledPack } from '@/lib/groups/pack-history';
 import { daysWithDifferentShape } from '@/lib/groups/pack-move';
 import { packMovedCopy } from '@/lib/notifications/copy';
 import type { ParsedWorkout } from '@/lib/ai/types';
@@ -70,6 +70,9 @@ describe('daysWithDifferentShape — does the watch need a re-send?', () => {
 });
 
 describe('packMovedCopy', () => {
+  it('the fourth pack is called by its own number', () => {
+    expect(['דבוקה 4', 'Group 4', 'SUB 2:45', 'Group 1', null].map(calledPack)).toEqual([4, 4, 3, 1, 2]);
+  });
   it('tells the member the watch stays as it is, in their language', () => {
     expect(packMovedCopy('he', { lane: 2, resent: false })).toEqual({
       title: '👟 עברת לדבוקה 2',

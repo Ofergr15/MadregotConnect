@@ -1,6 +1,7 @@
 import { dropEmptyPacks } from './splitGroups';
 import Anthropic from '@anthropic-ai/sdk';
 import { ParsedWeeklyPlan, ParsedWorkout, WorkoutStep } from './types';
+import { numberSteps } from './step-order';
 import { WORKOUT_PARSER_SYSTEM_PROMPT } from './prompt';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { settleDays } from '@/lib/plans/bad-day';
@@ -168,7 +169,7 @@ function validatePlan(plan: ParsedWeeklyPlan, own: AsWritten = null): ParsedWeek
   const validated = {
     workouts: plan.workouts.map(workout => ({
       ...workout,
-      steps: workout.steps.map(validateAndFixStep),
+      steps: numberSteps(workout.steps.map(validateAndFixStep)),
     })),
   };
   if (!own) return normalizeWorkoutParts(validated);

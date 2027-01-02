@@ -56,7 +56,7 @@ vi.mock('@/lib/auth-session', async (orig) => ({
   requireSession: async () => (h.user ? { ok: true, user: h.user } : { ok: false, status: 401, error: 'no session' }),
 }));
 
-const { clubPaceGroupOf, clubPaceGroupsClear, paceGroupKeyFor, NOT_IN_PACE_GROUP, PACE_GROUPS_UNCLEAR } = await import('@/lib/plans/pace-group');
+const { clubPaceGoals, clubPaceGroupOf, clubPaceGroupsClear, paceGroupKeyFor, NOT_IN_PACE_GROUP, PACE_GROUPS_UNCLEAR } = await import('@/lib/plans/pace-group');
 const { recipientIds, EVERYONE } = await import('@/components/day-session/WatchSend');
 const pushRoute = await import('@/app/api/garmin/push-workouts/route');
 const cleanupRoute = await import('@/app/api/admin/club-week/cleanup/route');
@@ -84,8 +84,9 @@ describe('clubPaceGroupOf — the club week has no default pack', () => {
 
   const TWO = GROUPS.slice(0, 2);
   const FOUR = [...GROUPS, { id: 'g-fourth', marathonGoal: 'SUB 3:00' }];
+  const FIVE = [...FOUR, { id: 'g-fifth', marathonGoal: 'SUB 3:15' }];
   const UNPARSABLE = [GROUPS[0], GROUPS[1], { id: 'g-slow', marathonGoal: 'TBD' }];
-  it.each([['2 groups', TWO], ['4 groups', FOUR], ['an unparsable goal', UNPARSABLE]])(
+  it.each([['2 groups', TWO], ['5 groups', FIVE], ['a fourth with no goal', [...GROUPS, { id: 'g-fourth', marathonGoal: '' }]], ['an unparsable goal', UNPARSABLE]])(
     'with %s the order is unclear: the old mapping, group2 default included — nobody dropped',
     (_label, groups) => {
       expect(clubPaceGroupsClear(groups)).toBe(false);
@@ -95,6 +96,14 @@ describe('clubPaceGroupOf — the club week has no default pack', () => {
       expect(clubPaceGroupOf(groups, null)).toBe('group2');
     },
   );
+  it('the fourth pack, the slowest, gets pack 3\'s list, and nobody else\'s place changes', () => {
+    const withDemo = [...FOUR, { id: 'g-demo', marathonGoal: null, testOnly: true }];
+    for (const groups of [FOUR, withDemo]) {
+      expect(clubPaceGroupsClear(groups)).toBe(true);
+      expect(['g-fast', 'g-mid', 'g-slow', 'g-fourth', null, 'g-nobody-loaded'].map((id) => clubPaceGroupOf(groups, id))).toEqual(['group1', 'group2', 'group3', 'group3', null, null]);
+      expect(clubPaceGoals(groups)).toEqual([150, 155, 165]);
+    }
+  });
   it('the App Review demo group is not a fourth pack: the rule stays on, and nobody is sent by it', () => {
     const withDemo = [...GROUPS, { id: 'g-demo', marathonGoal: null, testOnly: true }];
     expect(clubPaceGroupsClear(withDemo)).toBe(true);
@@ -252,7 +261,7 @@ describe('POST /api/garmin/push-workouts — somebody still waiting for approval
 // The club's groups made unclear three ways: the push must send exactly as before.
 const makeUnclear = {
   '2 groups': () => { db.tables.groups.splice(db.tables.groups.findIndex((g) => g.id === 'g-slow'), 1); },
-  '4 groups': () => { db.tables.groups.push({ id: 'g-fourth', coach_id: COACH_ID, pace_profile: { marathonGoal: 'SUB 3:00' }, created_at: '2026-02-01' }); },
+  '5 groups': () => { for (const [id, goal] of [['g-fourth', 'SUB 3:00'], ['g-fifth', 'SUB 3:15']]) db.tables.groups.push({ id, coach_id: COACH_ID, pace_profile: { marathonGoal: goal }, created_at: '2026-02-01' }); },
   'an unparsable goal': () => { (db.tables.groups.find((g) => g.id === 'g-slow') as { pace_profile: unknown }).pace_profile = { marathonGoal: 'TBD' }; },
 };
 
@@ -463,7 +472,7 @@ describe('after a club push', () => {
 
   it('reports not-applied when the groups are unclear — and still deletes nothing', async () => {
     seedWatches();
-    makeUnclear['4 groups']();
+    makeUnclear['5 groups']();
     h.user = user(COACH, 'coach');
     const body = await (await push({ planId: CLUB_PLAN, wholeWeek: true, batches: [{ workouts: PLAN.group1.workouts, athleteIds: [P1, ACAD] }] })).json();
     await Promise.all(h.after);

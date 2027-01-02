@@ -31,6 +31,8 @@ import { COACH_ID } from '@/lib/constants';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { resolveGroup, addDaysToDateStr, israelToday } from '@/lib/utils';
+import { numberWeek } from '@/lib/ai/step-order';
+import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { annotatePlan, stripAnnotations } from './provenance';
 import { affectedGroups, changeMessage, diffPlans, type GroupNo } from './diff';
 import { DraftChanged, DraftIsOut, NO_DRAFT, bodyRev, draftVersionOf } from './draft-version';
@@ -238,6 +240,8 @@ export async function runParseJob(db: Db, id: string, input: ParseInput, notifyI
       : err instanceof ParseTimeoutError ? 'parse_timeout'
       : /credit balance/i.test(err?.message || '') ? 'insufficient_credits'
       : err?.status === 429 || err?.status === 529 ? 'rate_limited' : 'parse_failed';
+    // Nobody waits for an answer here, so without this a failed reading is in no log.
+    if (!file) reportRouteError('plan-builder/parse-job', err, { jobId: id, code });
     await db.from('plan_parse_jobs').update({ ...early?.without, status: 'failed', error_code: code, error: String(file?.message || err?.message || err).slice(0, 500), finished_at: new Date().toISOString() }).eq('id', id);
     // The screen says it can be closed until the reading is ready: a reading that failed is told too.
     if (notifyId) {
@@ -258,7 +262,7 @@ export function jobView(row: any, now = Date.now(), me?: string) {
   return {
     id: row.id, status: row.status, stage: row.stage, inputKind: row.input_kind,
     elapsedSec: Math.max(0, Math.round((end - start) / 1000)),
-    ...(row.status === 'done' && row.result != null ? { result: row.result } : {}),
+    ...(row.status === 'done' && row.result != null ? { result: numberWeek(row.result) } : {}),
     error: row.status === 'failed' ? { code: row.error_code, message: row.error } : null,
     ...(days?.length ? { daysSoFar: days } : {}),
   };
