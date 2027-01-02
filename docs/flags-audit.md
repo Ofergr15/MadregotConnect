@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**781 enablement keys**: 247 server-gated, 17 read only by web UI, 0 read only on the native branch, **517 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**782 enablement keys**: 248 server-gated, 17 read only by web UI, 0 read only on the native branch, **517 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -575,6 +575,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_today_screen` | מסך "היום" בראש השבוע: האימון של היום, והאם הוא ב-Garmin (אפליקציה) | off |  admin-only | `lib/plans/today-change.ts` | — | — | — | server-gated |
 | `native_trainee_pro` | מקצועי למתאמן: העיצוב החדש, עם תמונה למעלה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_coach_pro` | מקצועי למאמן: תמונת מצב לפי דבוקה, ומסך ריצה עם מפה וגרפים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_pack_vs_plan` | מקצועי למאמן: דבוקה שלמה מול התכנון, סט אחרי סט (אפליקציה) | off |  admin-only | `app/api/coach/pack-runs/route.ts` | — | — | — | server-gated |
 | `no_run_alert_handled` | צוות: התראת "בלי ריצה" אפשר לסמן "בטיפול", עם מי ומתי | off |  admin-only | — | — | `app/api/academy/members/route.ts`, `app/api/coach/alerts/handled/route.ts` +4 | — | catalog-only |
 | `plan_kept_outside` | אקדמיה: סימון "התוכנית נכתבת מחוץ למערכת", מעקב בלבד בלי שליחה לשעון (לכל המועדון) | off |  admin-only | — | — | `lib/watch/monitor-only.ts` | — | catalog-only |
 | `plan_kept_outside_person` | הסימון של מי שהתוכנית שלהם נכתבת מחוץ למערכת (נקבע בעמוד המתאמנים) | off |  admin-only | — | — | `lib/watch/monitor-only.ts` | — | catalog-only |

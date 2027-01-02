@@ -436,6 +436,7 @@ const NATIVE_KEYS = [
   'native_today_screen',
   'native_trainee_pro',
   'native_coach_pro',
+  'native_pack_vs_plan',
   'native_profile_one_page',
   'native_training_log',
   'native_week_vs_plan',
