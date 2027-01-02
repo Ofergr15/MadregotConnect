@@ -108,6 +108,14 @@ describe('GET /api/academy/members when a read fails', () => {
     expect(one(b, 'runs')).not.toHaveProperty('totalsUnknown');
   });
 
+  it('what is before the last weeks comes as sums: each run is counted once, and the last one is found on either side', async () => {
+    // The week of 2026-12-13, so the line is 2026-11-29: one on it, one just before it.
+    for (const [id, at] of [['4', '2026-11-29T00:00:00Z'], ['5', '2026-11-28T23:59:59Z']]) db.tables.athlete_activities.push({ id, athlete_id: 'runs', distance: 5_000, duration: 1500, start_time: at, activity_type: 'running' });
+    db.tables.athlete_activities.push({ id: '6', athlete_id: 'runs', distance: 40_000, duration: 5000, start_time: '2026-03-05T06:00:00Z', activity_type: 'cycling' });
+    const b = await body();
+    expect(one(b, 'runs')).toMatchObject({ totalKm: 30, totalRuns: 4, weekKm: 10, lastActivityAt: '2026-12-14T06:00:00Z' });
+    expect(one(b, 'old')).toMatchObject({ totalKm: 10, totalRuns: 1, weekKm: 0, lastActivityAt: '2026-03-02T06:00:00Z' });
+  });
   it('the runs of all time not read: the last weeks are, and only the totals are unknown', async () => {
     fails = allTime;
     const b = await body();
