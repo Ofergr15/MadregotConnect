@@ -146,6 +146,7 @@ UPDATE signup_requests s SET athlete_id = a.id FROM athletes a
 | `athlete_activities.laps` (Garmin's rows hold a place), `athlete_wellness` (sleep, resting heart rate) | blanked; deleted | **kept** | deleted with the row | deleted (cascade) | kept |
 | `pack_leaders` | with `self_delete_everything` on: their own rows deleted; otherwise **kept** | **kept** | deleted (cascade) | deleted (cascade) | kept |
 | `signup_requests` (email, name, phone, notify_email, `intake`: the answers) | blanked, a waiting one closed | nightly | deleted if it has the `athlete_id` | **kept** | kept |
+| a sign-up that staff joined with another one of the same person (`signup_twins`, after its draft is run): the form that was set aside, and the unapproved account the academy's form opened for it | **kept: delete it by hand**, found in `signup_twins` by the form that stayed | **kept** | **kept** | **kept** | kept |
 | `feedback`, `store_orders.contact_phone` | blanked | nightly | deleted | deleted (cascade) | kept |
 | `benchmark_results.athlete_name` | blanked | nightly | deleted | **kept** | kept |
 | `athlete_claims` | deleted | nightly | deleted (cascade) | deleted (cascade) | kept |

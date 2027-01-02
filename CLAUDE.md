@@ -1246,6 +1246,12 @@ what a person asked for (pack or level, best result), and the first also their a
 while the request waited). Each form only to whoever reads it already (`formReads`, `lib/admin/signup-answers.ts`): the club's to approvers, the academy's to the
 academy manager and admins, nobody in view-as. Never the birth date or a parent's phone. Contract `docs/native-contracts/signup-answers.md`, pinned by `src/__tests__/signupAnswers.test.ts`.
 
+Recorded change, **2027-01-02** (Ofer's yes; flag `native_mgmt_signup_twins`, **default off**, admin-only; needs `supabase/drafts/signup_twins.NOT-RUN.sql`): one person who signed
+up twice under two mails. `GET /api/admin/leads?card=1` marks them for approvers, with names and the reason, never a phone or a mail, and **never anybody under 21, not even for an
+admin**. `/api/admin/signup-twins` shows two waiting sign-ups side by side and joins them: always a person's decision, nothing is sent, nothing is deleted. One is set aside (`moved`,
+or the archive with `TWIN_ASIDE_REASON`), and chosen details **change places** between the two rows, so the way back (30 days) is the same change again and no copy is kept. An academy
+form needs the academy manager. An account somebody was let in with is never joined here. Contract `docs/native-contracts/signup-twins.md`, pinned by `src/__tests__/signupTwins.test.ts`.
+
 Recorded change, **2027-01-01** (Ofer: one sign-up form; nothing new is read by anybody): while `web_signup_v3` is on, `SignupFlow` is the site's only
 sign-up. `/academy-register` keeps its address (sent links, the iPhone app's list) and draws it through `AcademySwitch`; a personal `?i=` link gets the two
 academy tracks and sends its `inviteToken`, and only a card that is `existing` or `imported` still gets the academy's own page. `/academy` and `/join/onboard`

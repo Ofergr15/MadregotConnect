@@ -1,5 +1,6 @@
 import { mailPerson } from '@/lib/onboarding/mail-person';
 import { NextRequest, NextResponse } from 'next/server';
+import { accountsSetAsTwin } from '@/lib/admin/signup-twins-server';
 import { accountsMovedToU21 } from '@/lib/u21/move-server';
 import { createServerClient } from '@/lib/supabase/server';
 import { randomBytes } from 'crypto';
@@ -90,6 +91,11 @@ export async function POST(req: NextRequest) {
     // Staff moved this applicant to the U21 track, which has no way into the app. Moved back first, they can be approved.
     if (!athlete.approved && athlete.is_academy && (await accountsMovedToU21(supabase, athlete.id)).size) {
       return NextResponse.json({ error: 'u21_track', code: 'u21_track', message: 'הועברו למסלול UNDER 21, ואין שם כניסה לאפליקציה.' }, { status: 409 });
+    }
+
+    // This form was joined with another sign-up of the same person, and that one waits.
+    if (!athlete.approved && athlete.is_academy && (await accountsSetAsTwin(supabase, athlete.id)).size) {
+      return NextResponse.json({ error: 'joined_twin', code: 'joined_twin', message: 'ההרשמה הזו אוחדה עם הרשמה אחרת של אותו אדם. מאשרים את השנייה.' }, { status: 409 });
     }
 
     // The row holds another address or name than the one on the approver's list: nobody is approved.

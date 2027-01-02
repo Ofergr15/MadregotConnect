@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2027-01-02 (755 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2027-01-02 (756 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -344,6 +344,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/send-approvals/[id]` | POST | ownerOnly, requireSession | verified |
 | `/api/admin/signup-queue` | GET,POST | gate, requireSession | verified |
 | `/api/admin/signup-search` | POST | resolveVerifiedCaller | verified |
+| `/api/admin/signup-twins` | DELETE,GET,POST | resolveVerifiedCaller | verified |
 | `/api/admin/sponsors/[id]` | PATCH | clubSponsorsGate | verified |
 | `/api/admin/sponsors/logo` | POST | clubSponsorsGate | verified |
 | `/api/admin/sponsors` | GET,POST | clubSponsorsGate | verified |

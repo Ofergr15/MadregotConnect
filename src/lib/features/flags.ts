@@ -2049,6 +2049,10 @@ export const FEATURES = {
   /** The lower part of an applicant's card before the decision: the recommended pack, the result and only what has to be looked at, and a coach in
    *  place of the pack for ONLINE. Read by the app alone, over what the card already reads. Needs `native_mgmt_applicant_card`. Off = as before. */
   native_mgmt_applicant_decide: { label: 'כרטיס מועמד: החלק התחתון החדש, המלצה והישגים (אפליקציה)', defaultEnabled: false },
+  /** One person who signed up twice: the mark "maybe the same person" on a waiting sign-up, the two side by side, joining them with a way back, and the
+   *  app's own question before a second request (lib/admin/signup-twins.ts, api/admin/signup-twins). Needs `native_inquiries_card` and, for the
+   *  answers, supabase/drafts/signup_twins.NOT-RUN.sql. Off = no mark, and the route is a 404. */
+  native_mgmt_signup_twins: { label: 'הרשמות: "אולי אותו אדם", השוואה ואיחוד של הרשמה כפולה (אפליקציה)', defaultEnabled: false },
   /** Row 82: somebody who left the academy reads the old conversation with their coaches, and no longer writes in it
    *  (api/academy/threads/messages). Club scope: only the club row counts. */
   academy_left_read_only: { label: 'אקדמיה: מי שעזבו קוראים את השיחה הישנה ולא כותבים בה (כל המועדון)', defaultEnabled: false },

@@ -6,7 +6,8 @@
  */
 const KNOWN = ['gmail.com', 'walla.co.il', 'walla.com', 'hotmail.com', 'yahoo.com', 'outlook.com', 'icloud.com', 'live.com', 'me.com', 'bezeqint.net', 'netvision.net.il', 'zahav.net.il'];
 
-function distance(a: string, b: string): number {
+/** How many slips apart two texts are: a letter added, missing or wrong, or two swapped. */
+export function distance(a: string, b: string): number {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
   for (let j = 1; j <= b.length; j++) d[0][j] = j;
   for (let i = 1; i <= a.length; i++) {

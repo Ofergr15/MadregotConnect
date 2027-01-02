@@ -1,3 +1,4 @@
+import { statusOfKept } from '@/lib/admin/signup-twins-server';
 import { errorCode, errorWord } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
@@ -163,7 +164,8 @@ export async function POST(request: Request) {
       await supabase.from('signup_requests').update({ notify_opt_in_at: notifyAt }).eq('id', id);
     }
 
-    const status = publicStatusFor(row.status as string);
+    // Joined by staff with another sign-up of the same person: the answer is about that one. Its status alone, and no session from here.
+    const status = (row.status === 'moved' ? await statusOfKept(supabase, id) : null) ?? publicStatusFor(row.status as string);
     const out: Record<string, unknown> = {
       status,
       createdAt: row.created_at,
@@ -172,7 +174,7 @@ export async function POST(request: Request) {
       approvers: status === 'pending' ? await approverFirstNames(supabase) : [],
     };
 
-    if (status === 'approved' && row.athlete_id) {
+    if (row.status === 'approved' && row.athlete_id) {
       const { data: member, error: memberError } = await supabase
         .from('athletes')
         .select('id, email, name, group_id, status, approved, role, extra_roles, is_academy, created_at')

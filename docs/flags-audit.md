@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**785 enablement keys**: 249 server-gated, 17 read only by web UI, 0 read only on the native branch, **519 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**786 enablement keys**: 250 server-gated, 17 read only by web UI, 0 read only on the native branch, **519 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -142,7 +142,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `profile_badges` | כרטיס תגים בפרופיל | off |  | — | — | — | — | catalog-only |
 | `calendar` | לוח המועדון | off |  | — | — | `app/(app)/dashboard/calendar/page.tsx`, `app/(app)/dashboard/coach-tools/page.tsx` +8 | — | catalog-only |
 | `native_mgmt_attendance` | נוכחות באימונים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
-| `academy_coach` | לשונית מאמן אקדמיה (אפליקציה) | off |  | — | — | `app/(app)/dashboard/academy/page.tsx`, `app/(app)/dashboard/coach-tools/page.tsx` +55 | — | catalog-only |
+| `academy_coach` | לשונית מאמן אקדמיה (אפליקציה) | off |  | — | — | `app/(app)/dashboard/academy/page.tsx`, `app/(app)/dashboard/coach-tools/page.tsx` +56 | — | catalog-only |
 | `academy_trainee` | בית מתאמן אקדמיה (אפליקציה) | off |  | — | — | `lib/packs/leader-status.ts` | — | catalog-only |
 | `native_mgmt_entry_queue` | תור כניסה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_onboarding_funnel` | משפך הצטרפות (אפליקציה) | on |  admin-only | — | — | — | — | catalog-only |
@@ -837,6 +837,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_mgmt_signup_answers` | הרשמות: מה ביקשו ומה מילאו בטופס, בשורה, בחיפוש ובכרטיס (אפליקציה) | off |  admin-only | `lib/admin/signup-answers.ts` | — | `app/api/admin/leads/route.ts`, `app/api/admin/signup-search/route.ts` +2 | — | server-gated |
 | `native_mgmt_status_filter` | ניהול: סינון הרשמות וחברים לפי סטטוס (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_applicant_decide` | כרטיס מועמד: החלק התחתון החדש, המלצה והישגים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
+| `native_mgmt_signup_twins` | הרשמות: "אולי אותו אדם", השוואה ואיחוד של הרשמה כפולה (אפליקציה) | off |  admin-only | `lib/admin/signup-twins.ts` | — | `app/api/admin/signup-twins/route.ts` | — | server-gated |
 | `academy_left_read_only` | אקדמיה: מי שעזבו קוראים את השיחה הישנה ולא כותבים בה (כל המועדון) | off |  | `app/api/academy/threads/messages/route.ts` | — | — | — | server-gated |
 | `watch_week_needs_pack` | שליחה לשעון: בלי דבוקה אין שבוע מועדון, ומבקשים לבחור דבוקה (כל המועדון) | off |  | `lib/watch/needs-pack.ts` | — | — | — | server-gated |
 | `coach_trainee_last_sync` | אקדמיה: בעמוד המתאמן כתוב מתי הגיעו הנתונים האחרונים מהשעון | off |  | `app/api/academy/week-board/route.ts` | — | `lib/academy/week-board.ts` | — | server-gated |

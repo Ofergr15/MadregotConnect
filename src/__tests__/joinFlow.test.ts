@@ -658,7 +658,7 @@ const READERS = [
   'app/api/onboarding/heard/route.ts',
   'app/api/public/signup/status/route.ts',
   'lib/academy/from-request.ts', 'lib/academy/place-server.ts',
-  'lib/account/leftovers.ts', 'lib/auth/apple-signup.ts', 'lib/auth/member-password.ts', 'lib/auth/one-account.ts',
+  'lib/account/leftovers.ts', 'lib/admin/signup-twins-server.ts', 'lib/auth/apple-signup.ts', 'lib/auth/member-password.ts', 'lib/auth/one-account.ts',
   'lib/join-flow/erase.ts',
   'lib/join-flow/person.ts',
   'lib/join-flow/requests.ts', 'lib/join/copy-gender.ts', 'lib/lifecycle/sources.ts',
