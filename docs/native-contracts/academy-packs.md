@@ -34,7 +34,7 @@ Nobody is notified by any of these. All are refused while viewing as somebody.
 Ofer, 2.1.2027: staff choose a pack and the coach follows. Each pack and level has one coach or none, and that coach is the
 coach of everybody in it, with no limit of trainees.
 
-- In `packs-both`, for whoever runs the academy: `academy.may.coach: true`, `academy.coaches: [{ id, name }]`, `bands[].coachId` (null = none yet), `members[].coachIds`. All absent = an older server, or not theirs to set.
+- In `packs-both`: `academy.coaches: [{ id, name }]`, `bands[].coachId` (null = none yet), `members[].coachIds`, for whoever runs the academy and its coaches. Absent = an older server, or the switch is off. `academy.may.coach: true` = they may set it: whoever runs the academy alone.
 - `PUT …/coach`: `from` = the coach that was shown; 409 `coach_changed` with `coachId` = somebody set another since. `people` = who of the pack moves to the new coach with it,
   **as the screen listed them before the press**; nobody else is touched. The coaches are told, the trainees are not. 400 `coach_invalid`, 403 `academy_manager_required`.
   Send everybody in the pack: the coach takes all of it.

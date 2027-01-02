@@ -113,22 +113,27 @@ export async function clubPart(db: Db, caller: VerifiedCaller, rows: BothRow[], 
 const BAND = 'id, band_number, name, goal, pace_profile, active';
 interface BandRow { id: string; band_number: number; name: string; goal?: string | null; pace_profile?: unknown; active?: boolean | null }
 
-/** The academy's levels: everybody for whoever runs the academy, their own trainees for a coach. null = no part in the academy. */
+/**
+ * The academy's levels with everybody in them, for whoever runs the academy and for its coaches: the coaches check where each person is before a
+ * week goes out (the owner, 2.1.2027). Names, pack, track and coach alone; `mine` = a coach's own trainee, and they still move and hear of an
+ * injury only for those. null = no part in the academy.
+ */
 export async function academyPart(db: Db, caller: VerifiedCaller, rows: BothRow[], goals: Goals) {
   const manager = isAcademyManager(caller);
   const trainees = rows.filter(isRosterTrainee);
-  let mine = trainees;
   const coaches = await coachIdsByTrainee(db, undefined, trainees as LegacyCoachRow[], { orThrow: true });
-  if (!manager) mine = trainees.filter((p) => coachesTrainee(coaches, p.id, caller.athleteId));
+  const mine = manager ? trainees : trainees.filter((p) => coachesTrainee(coaches, p.id, caller.athleteId));
+  const own = new Set(mine.map((p) => p.id));
   if (!manager && !mine.length && !hasRole(caller, 'academy_coach')) return null;
   const { data, error } = await db.from('academy_bands').select(BAND);
   if (error) throw error;
   const bands = ((data ?? []) as unknown as BandRow[]).sort((a, b) => a.band_number - b.band_number);
   const byId = new Map(bands.map((b) => [b.id, b]));
-  const ids = mine.map((p) => p.id);
-  // Who coaches what: for whoever runs the academy, who sets it (PUT /api/academy/packs/:id/coach).
-  const sets = manager && !caller.viewingAsBy && await openPacksOn(db, caller.athleteId);
-  const staff = sets ? await academyCoaches(db) : null;
+  const ids = trainees.map((p) => p.id);
+  // Who coaches what. Set by whoever runs the academy alone (PUT /api/academy/packs/:id/coach): `may.coach`.
+  const tells = !caller.viewingAsBy && await openPacksOn(db, caller.athleteId);
+  const sets = tells && manager;
+  const staff = tells ? await academyCoaches(db) : null;
   const ownOf = (b: BandRow) => { const id = packCoachId(b); return staff?.some((c) => c.id === id) ? id : null; };
   const [testRows, groupRows, injured, opens, online] = await Promise.all([
     ids.length ? db.from('academy_tests').select('athlete_id, status').in('athlete_id', ids) : { data: [], error: null },
@@ -143,18 +148,18 @@ export async function academyPart(db: Db, caller: VerifiedCaller, rows: BothRow[
   const groupName = new Map(((groupRows.data ?? []) as Array<{ id: string; name: string | null }>).map((g) => [g.id, g.name ? groupDisplayName(g.name) : null]));
   const small = (b: BandRow) => ({ id: b.id, bandNumber: b.band_number, name: b.name, ...(isInjuredBand(b) ? { injured: true } : {}) });
   return {
-    scope: manager ? 'academy' as const : 'coach' as const,
+    scope: 'academy' as const,
     bands: bands.filter((b) => b.active !== false).map((b) => ({ ...small(b), meaning: bandMeaning(toBand(b)), ...goalOf(goals, 'level', b.id),
       ...(opens && mayEditPack(caller, b) ? { mayEdit: true } : {}),
       // Beside mayEdit since 2.1.2027: an installed build that knows only this one still renames a level.
       ...(opens && mayRenameLevel(caller, b) ? { mayRename: true } : {}),
       ...(staff ? { coachId: ownOf(b) } : {}),
     })),
-    members: mine.map((p) => {
+    members: trainees.map((p) => {
       const b = p.academy_band_id ? byId.get(p.academy_band_id) : undefined;
       const open = !!b && b.active !== false;
       return {
-        athleteId: p.id, name: p.name ?? '', status: p.status,
+        athleteId: p.id, name: p.name ?? '', status: p.status, ...(manager ? {} : { mine: own.has(p.id) }),
         band: open ? small(b) : null,
         // A level that was closed while they were in it. No number and no name = its row is not there.
         ...(p.academy_band_id && !open ? { inactiveBand: b ? small(b) : { id: p.academy_band_id, bandNumber: null, name: '' } } : {}),
@@ -166,7 +171,7 @@ export async function academyPart(db: Db, caller: VerifiedCaller, rows: BothRow[
     }),
     ...(staff ? { coaches: staff } : {}),
     ...(injured ? { injured } : {}),
-    may: { move: !caller.viewingAsBy, goal: manager && !caller.viewingAsBy, ...(opens ? { open: true } : {}), ...(staff ? { coach: true } : {}) },
+    may: { move: !caller.viewingAsBy, goal: manager && !caller.viewingAsBy, ...(opens ? { open: true } : {}), ...(sets ? { coach: true } : {}) },
   };
 }
 

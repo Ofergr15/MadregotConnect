@@ -92,7 +92,7 @@ describe('who coaches a pack', () => {
     expect(band(B4).pace_profile.coachId).toBe(YAIR);
   });
 
-  it('the packs page says who coaches what to whoever sets it, and to no coach', async () => {
+  it('the packs page says who coaches what to the staff of the academy, and who may set it', async () => {
     const page = async () => (await (await import('@/app/api/admin/packs-both/route')).GET(req())).json() as Promise<Row>;
     band(B5).pace_profile.coachId = GONE;
     const { academy } = await page();
@@ -101,7 +101,9 @@ describe('who coaches a pack', () => {
     expect(Object.fromEntries(academy.bands.map((x: Row) => [x.bandNumber, x.coachId]))).toEqual({ 4: YAIR, 5: null, 10: SAHAR, 11: null });
     expect(academy.members.find((m: Row) => m.athleteId === A).coachIds).toEqual([YAIR]);
     as(SAHAR, 'academy_coach');
-    expect(JSON.stringify((await page()).academy)).not.toMatch(/coachId|coaches/);
+    const seen = (await page()).academy;
+    expect(seen.coaches.length).toBeGreaterThan(0);
+    expect(seen.may).not.toHaveProperty("coach");
   });
 });
 

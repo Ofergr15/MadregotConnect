@@ -1268,6 +1268,9 @@ Recorded change, **2027-01-02** (Ofer; no switch of its own, no migration): **an
 (`lib/academy/pack-coach.ts`), set by whoever runs the academy (`PUT /api/academy/packs/[id]/coach`, behind `academy_open_packs`). Who coaches a **person** is still the pairing alone. Accepting (`bandId` in `accept`),
 and every manager's move to a pack (`followPack`), bring the pack's coach, whoever coached them before: **one coach takes the whole pack, with no limit of trainees anywhere** (`coachCapacity` only travels for older apps). A new route that puts somebody in a pack calls `followPack`. Only in TEAMS: staff choose the track first (`track` in `accept`), and a trainee of ONLINE has a coach of their own, never the pack's. Pinned by `packCoach.test.ts`.
 
+Recorded staff read, **2027-01-02** (Ofer: coaches check everybody's pack before a week goes out; behind `packs_both`, per person, off by default): `GET /api/admin/packs-both` gives an academy coach
+**the whole academy** by pack: names, pack, track, coach, and whether there is a test. `mine` marks their own; moving and the injured stay their own alone. No address, age, pain or health. Pinned by `packsBoth.test.ts`.
+
 Recorded change, **2027-01-02** (Ofer): **packs 1 to 4 are the club's and the academy starts at 5** (`isClubNumber`, `lib/academy/bands.ts`). The academy's old level 4 is offered nowhere; "דבוקה 4 …" in an old form is still read.
 
 Recorded staff read, **2027-01-02**: `GET /api/admin/entry-queue` (gate unchanged) gives `phoneKind`: `iphone | android | unknown`, beside a partial connection of somebody who was let in. Only the kind: no
