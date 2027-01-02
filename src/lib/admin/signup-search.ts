@@ -4,6 +4,7 @@
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { personMatches } from '@/lib/search/match';
 import type { LeadTrack } from './leads';
+import type { SignupAsked } from './signup-answers';
 
 export const SIGNUP_SEARCH_MIN = 2;
 export const SIGNUP_SEARCH_LIMIT = 30;
@@ -26,6 +27,8 @@ export interface SignupHit {
   email: string | null;
   phone: string | null;
   athleteId: string | null;
+  /** What they asked for in the form. Only with `native_mgmt_signup_answers`, for whoever reads that form already. */
+  asked?: SignupAsked;
 }
 
 /** What is searched: the hit, and the other names and addresses of the same person. */

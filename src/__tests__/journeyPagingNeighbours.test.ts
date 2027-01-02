@@ -14,7 +14,7 @@ vi.mock('@/lib/academy/pairing-server', async (orig) => ({ ...(await orig<object
 vi.mock('@/lib/lifecycle/events', async (orig) => ({ ...(await orig<object>()), lifecycleOn: async () => false }));
 vi.mock('@/lib/auth/merge-apple', () => ({ movesAppleFor: async () => new Set() }));
 vi.mock('@/lib/sentry/report-route-error', () => ({ reportRouteError: () => {} }));
-vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ coachCapacity: 6 }) }));
+vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ coachCapacity: 6 }), readAcademySettings: async () => ({ onlineCoachId: null }) }));
 vi.mock('@/lib/academy/registration', async (orig) => ({ ...(await orig<object>()), isRegistrationOpen: async () => true }));
 
 import { GET as registrations } from '@/app/api/admin/registrations/route';

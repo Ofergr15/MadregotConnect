@@ -13,6 +13,8 @@ import { acceptAction, inviteAction } from '@/lib/academy/admit-server';
 import { MOVED_REASON, fromClubAction, placeAction, toClubAction } from '@/lib/academy/place-server';
 import { askedLevelOf, staffLevelOf, tracksOf } from '@/lib/academy/place';
 import { academyPlaces, type AcademyPlace } from '@/lib/academy/from-request';
+import { recommendPlace } from '@/lib/academy/recommend-place';
+import { readAcademySettings } from '@/lib/academy/settings-server';
 import { ADDRESS_NOTICE } from '@/lib/academy/intake-server';
 import { ASKED_ADDRESS, askedAddresses } from '@/lib/academy/asked-address';
 import { removedAccountRefusal } from '@/lib/academy/removed-account';
@@ -370,6 +372,17 @@ export async function GET(request: Request) {
         .catch((err: unknown) => { console.error('candidates: shared coaches table not read:', errorCode(err)); return undefined; });
     }
 
+    // Where to put whoever still waits, and under whom: for whoever runs the academy, who alone may choose it. Something it rests on was not read: left out.
+    let onlineCoachId: string | null | undefined;
+    if (isAcademyManager(caller)) onlineCoachId = await readAcademySettings().then((s) => s.onlineCoachId)
+      .catch((err: unknown) => { console.error('candidates: settings not read, no recommendation:', errorCode(err)); return undefined; });
+    const advice = (r: CandidateDbRow) => {
+      if (onlineCoachId === undefined || !packs || notRead.has('forms') || r.accepted_at || r.archived_at) return {};
+      const d = details[String(r.id)];
+      const track = tracksOf(d?.intake, d?.track);
+      return { recommendation: recommendPlace({ intake: d?.intake, track: track.staff ?? track.asked, packs, coaches, onlineCoachId }) };
+    };
+
     // The card may offer a move to the U21 track (POST /api/u21/move).
     const u21Moves = mayMoveToU21(caller) && (await u21ContactSwitch(supabase)) === 'on';
     return NextResponse.json({
@@ -387,6 +400,7 @@ export async function GET(request: Request) {
         bandId: details[String(r.id)]?.bandId ?? null,
         linkedFromForm: matches[String(r.id)]?.linkedFromForm ?? false,
         clubMatch: matches[String(r.id)]?.clubMatch ?? null,
+        ...advice(r),
       })),
       events: await withRecorderNames(supabase, (eventRows || []).filter(e => e.stage !== ASKED_ADDRESS).map(toEvent)),
       me: { canAdmit, isManager: isAcademyManager(caller), athleteId: caller.athleteId ?? null },

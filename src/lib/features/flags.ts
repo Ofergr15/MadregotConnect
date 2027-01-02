@@ -931,12 +931,12 @@ export const FEATURES = {
   /** Set 13.12 (native r-academy-online): the online academy — GET /api/academy/online/me (the member's own
    *  track, coach, season Zoom, academy content/events, goals) and /api/academy/online/goals (coaches set, the
    *  member ticks). Per caller; off = 404 on every online route. Migration 411. lib/academy/online.ts. */
-  native_academy_online: { label: 'האקדמיה אונליין: תוכן, זום ויעדים אישיים (אפליקציה)', defaultEnabled: false },
+  native_academy_online: { label: 'האקדמיה ONLINE: תוכן, זום ויעדים אישיים (אפליקציה)', defaultEnabled: false },
   /** Item 165: the academy manager chooses each trainee's track (PUT /api/academy/online/track), and the members list says
    *  who has none yet. The online home stays behind native_academy_online; the trainee can read their own track under their
    *  name (auth/me `academyTrack`, app switch native_own_track). Off = the choice is hidden; with native_academy_online on, its
    *  pane still reads and moves. */
-  academy_track_choice: { label: 'אקדמיה: בחירת מסלול לכל מתאמן, אקדמיה בדבוקות או אונליין (מנהל האקדמיה)', defaultEnabled: true },
+  academy_track_choice: { label: 'אקדמיה: בחירת מסלול לכל מתאמן, TEAMS או ONLINE (מנהל האקדמיה)', defaultEnabled: true },
   /** The academy's track by one rule: what the staff chose, else the form's answer, else not known (lib/academy/track-rule.ts).
    *  For the name on one's own profile, the words of "the plan is ready", the question after a run and the staff's summary; and on
    *  the website, the track beside "סוג הליווי" and the manager's list of tracks and packs that don't match. Whole club. Writes
@@ -946,7 +946,7 @@ export const FEATURES = {
    *  `online` beside them, so a screen can put them under a heading of their own. They stay in the lists and can be marked. They are
    *  not asked about the club's practice and do not get what staff send to a pack; pack, plan and chats are unchanged. Whole
    *  club. Every coach who reads those lists then sees who is online. Off = as before. */
-  academy_online_apart: { label: 'אקדמיה: מתאמני אונליין בנפרד מהאימונים של המועדון', defaultEnabled: false },
+  academy_online_apart: { label: 'אקדמיה: מתאמני ONLINE בנפרד מהאימונים של המועדון', defaultEnabled: false },
   /** The academy's managers can send a message or a survey to one track (lib/academy/track-audience.ts). Only whom staff put in it;
    *  the sender sees how many are in neither. Whole club. Off = to the whole academy alone, as before.
    *  Turn on only when this version is live everywhere. Before ANY return to an older server: cancel the waiting track messages and
@@ -971,7 +971,7 @@ export const FEATURES = {
   /** App: the message composer offers Teams and Online to the academy's managers, with the numbers. Per caller. Works only while
    *  `academy_track_audience` is on too (without it the route is a 404 and nothing is offered). Off = as before. */
   native_academy_track_audience: { label: 'אקדמיה: הודעה למסלול אחד (אפליקציה)', defaultEnabled: false },
-  native_academy_form_track: { label: 'טופס האקדמיה לפי מסלול: מי שבחר רק אונליין לא נשאל על רמה, וגם מי שכבר מתאמן נשאל על המסלול (אפליקציה; גם לפני כניסה)', defaultEnabled: false },
+  native_academy_form_track: { label: 'טופס האקדמיה לפי מסלול: מי שבחר ONLINE לא נשאל על רמה, וגם מי שכבר מתאמן נשאל על המסלול (אפליקציה; גם לפני כניסה)', defaultEnabled: false },
   /** Native academy hub screen. */
   native_academy_hub: { label: 'מרכז האקדמיה (אפליקציה)', defaultEnabled: false },
   /** Roi 12.12 item 12 (option a, native r-ai-suggest): "הצעה לשבוע הבא" — GET/PUT /api/coach/week-suggestion and
@@ -1812,10 +1812,10 @@ export const FEATURES = {
   native_first_week_connect: { label: 'השבוע: הכרטיס "חיבור שעון" בשבוע שאין בו תוכנית, למי שלא חיברו שום מקור (אפליקציה)', defaultEnabled: false },
   /** The home of the online trainees has the cards the other academy home has: short questions, tests, a pace update, the question after a run
    *  (that one needs `feedback_pain` too) and a chat row also without a coach. App only, no route reads it. Off = none of them. */
-  native_online_home_more: { label: 'דף הבית של מתאמני אונליין: שאלות קצרות, מבחנים, עדכון קצב, השאלה שאחרי ריצה, ושורת שיחה גם בלי מאמן (אפליקציה)', defaultEnabled: false },
+  native_online_home_more: { label: 'דף הבית של מתאמני ONLINE: שאלות קצרות, מבחנים, עדכון קצב, השאלה שאחרי ריצה, ושורת שיחה גם בלי מאמן (אפליקציה)', defaultEnabled: false },
   /** Chat, call, WhatsApp and a change of coach on two more pages of a trainee. The phone is shown only by what the server answers; the plan
    *  that is kept outside (`plan_kept_outside`) does not wait for it. App only, no route reads it. Off = no buttons, and the phone is not read. */
-  native_trainee_contact_more: { label: 'ניהול › אקדמיה: שיחה, חיוג, וואטסאפ והחלפת מאמן בעמוד המתאמן ובחלון של מתאמן אונליין (אפליקציה)', defaultEnabled: false },
+  native_trainee_contact_more: { label: 'ניהול › אקדמיה: שיחה, חיוג, וואטסאפ והחלפת מאמן בעמוד המתאמן ובחלון של מתאמן ONLINE (אפליקציה)', defaultEnabled: false },
   /** The "…" of a trainee is on their main page instead of the week page, in the packs' track and in the online one: the same rows, switches and
    *  permissions. The copy of a week is a button at the end of the week page. App only, no route reads it. Admin-only. Off = as before. */
   native_trainee_menu_page: { label: 'ניהול › אקדמיה: תפריט שלוש הנקודות של המתאמן בעמוד הראשי במקום בעמוד השבוע (אפליקציה)', defaultEnabled: false },
@@ -2044,6 +2044,15 @@ export const FEATURES = {
    *  the personal list (`inquiries_access`) gets nothing from it. On, a person on the list who does not approve requests can also call
    *  and write: one number, on a tap (api/admin/leads/contact). Off = the old screen, and that route is a 404. */
   native_inquiries_card: { label: 'פניות: השלבים, שיחה ו־WhatsApp מכל שורה, והכרטיס החדש', defaultEnabled: false },
+  /** What an applicant asked for and wrote in the form: on the row of the sign-ups, in their search and open on the card. The server
+   *  sends it only to whoever reads that form already (lib/admin/signup-answers.ts). Needs `native_inquiries_card`. Off = as before. */
+  native_mgmt_signup_answers: { label: 'הרשמות: מה ביקשו ומה מילאו בטופס, בשורה, בחיפוש ובכרטיס (אפליקציה)', defaultEnabled: false },
+  /** Filtering the sign-ups and the members of ניהול by status (waiting, approved, missing something, fully connected, declined, paused). Read by
+   *  the app alone, over lists the account already reads: no route looks at it. Off = both screens as before. */
+  native_mgmt_status_filter: { label: 'ניהול: סינון הרשמות וחברים לפי סטטוס (אפליקציה)', defaultEnabled: false },
+  /** The lower part of an applicant's card before the decision: the recommended pack, the result and only what has to be looked at, and a coach in
+   *  place of the pack for ONLINE. Read by the app alone, over what the card already reads. Needs `native_mgmt_applicant_card`. Off = as before. */
+  native_mgmt_applicant_decide: { label: 'כרטיס מועמד: החלק התחתון החדש, המלצה והישגים (אפליקציה)', defaultEnabled: false },
   /** Row 82: somebody who left the academy reads the old conversation with their coaches, and no longer writes in it
    *  (api/academy/threads/messages). Club scope: only the club row counts. */
   academy_left_read_only: { label: 'אקדמיה: מי שעזבו קוראים את השיחה הישנה ולא כותבים בה (כל המועדון)', defaultEnabled: false },

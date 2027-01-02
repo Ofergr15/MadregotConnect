@@ -25,6 +25,8 @@ export interface AcademySettings {
   // One message a day to a trainee's own academy coaches when `count` planned runs in a row were missed
   // (missed-streak-server.ts). Off until a manager turns it on, and it also needs `academy_missed_streak`.
   missedStreak: { on: boolean; count: number };
+  // The coach suggested for every applicant to ONLINE (Ofer, 2.1.2027: one, and easy to change). An athlete id, never a name; null = none is suggested.
+  onlineCoachId: string | null;
 }
 
 export const DEFAULT_COACH_CAPACITY = 8;
@@ -41,6 +43,7 @@ export const DEFAULT_ACADEMY_SETTINGS: AcademySettings = {
   coachCapacity: DEFAULT_COACH_CAPACITY,
   packCapacity: DEFAULT_PACK_CAPACITY,
   missedStreak: { on: false, count: 3 },
+  onlineCoachId: null,
 };
 
 // Merge a stored (possibly partial / legacy) blob onto the defaults.
@@ -76,6 +79,7 @@ export function normalizeSettings(raw: any): AcademySettings {
         ? r.missedStreak.count
         : d.missedStreak.count,
     },
+    onlineCoachId: typeof r.onlineCoachId === 'string' && r.onlineCoachId.trim() ? r.onlineCoachId.trim() : null,
   };
 }
 

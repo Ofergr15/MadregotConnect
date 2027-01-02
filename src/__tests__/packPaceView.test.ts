@@ -153,6 +153,12 @@ describe('who gets an answer', () => {
     expect(await get(pack as string)).toMatchObject({ status: 403, body: { code: 'not_member' } });
     expect(await cheer({}, 'POST', pack as string)).toMatchObject({ status: 403, body: { code: 'not_member' } });
   });
+  it('"none", which the app asks to learn if the switch is on: 403, and nobody is read', async () => {
+    const read: string[] = [];
+    h.broken = (q) => { read.push(q.table); return false; };
+    expect(await get('none')).toMatchObject({ status: 403, body: { code: 'not_member' } });
+    expect([...new Set(read)]).toEqual(['feature_enablements']);
+  });
   it.each(['admin', 'coach', 'academy_coach'])('staff (%s): a member like the others in their own pack, 403 in another', async (role) => {
     as(ME, { isStaff: true, isSuperUser: role === 'admin', role, roles: [role] });
     row(A).default_hidden_fields = ['pace'];

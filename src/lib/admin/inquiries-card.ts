@@ -19,6 +19,7 @@ import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { groupDisplayName } from '@/lib/utils';
 import type { InquiriesAccess } from './inquiries-access';
 import type { Lead } from './leads';
+import { answersOfClub, askedOfAcademy, askedOfClub, type FormReads, type SignupAnswers, type SignupAsked } from './signup-answers';
 
 type Db = ReturnType<typeof createServerClient>;
 type Row = Record<string, unknown>;
@@ -62,6 +63,9 @@ export interface InquiryCard {
   pack?: { id: string; name: string; suggested: boolean } | null;
   academyInterest?: boolean;
   goal?: { race: string | null; date: string | null; location: string | null; distance: Distance | null; km: number | null; timeSec: number | null } | null;
+  // `native_mgmt_signup_answers` only, each for whoever reads that form already (./signup-answers.ts). Absent: not theirs, or not read.
+  asked?: SignupAsked | null;
+  answers?: SignupAnswers | null;
 }
 
 /** What the card could not find out: said, never shown as "nothing". */
@@ -91,7 +95,7 @@ async function byId(db: Db, table: string, cols: string[], ids: string[]): Promi
  * The cards of these rows, by `ref`. A part that was not read is named in `notRead` and left out of every card.
  * `leads` are already the ones this caller may see; `seen`: who was let in, when the last step was, and who is under 21.
  */
-export async function inquiryCards(db: Db, leads: Lead[], caller: Pick<InquiriesAccess, 'view'> & { viewing: boolean }, seen: { approved: Set<string>; lastStep: Map<string, string>; under21: Set<string> }, now: string): Promise<{
+export async function inquiryCards(db: Db, leads: Lead[], caller: Pick<InquiriesAccess, 'view'> & { viewing: boolean }, seen: { approved: Set<string>; lastStep: Map<string, string>; under21: Set<string> }, now: string, reads: FormReads = { club: false, academy: false }): Promise<{
   cards: Map<string, InquiryCard>; packs: Array<{ id: string; name: string }>; notRead: NotRead[];
 }> {
   const notRead: NotRead[] = [];
@@ -113,7 +117,7 @@ export async function inquiryCards(db: Db, leads: Lead[], caller: Pick<Inquiries
   const [forms, athletes, signups, goals, coaches, packs] = await Promise.all([
     part('form', () => byId(db, 'academy_candidates', ['id, intake', 'id'], academy.flatMap((l) => l.candidateIds))),
     part('form', () => byId(db, 'athletes', ['id, academy_intake, academy_track, group_id', 'id, academy_intake, group_id', 'id'], athleteIds)),
-    staff ? part('form', () => byId(db, 'signup_requests', ['id, intake, group_id', 'id'], shown.flatMap((l) => l.signupIds))) : null,
+    staff ? part('form', () => byId(db, 'signup_requests', ['id, status, intake, group_id', 'id'], shown.flatMap((l) => l.signupIds))) : null,
     part('goal', async () => (await loadGoals(db as never, academyAthletes)).goals),
     staff ? part('coach', async () => {
       const sets = await coachIdsByTrainee(db as never, academyAthletes, undefined, { orThrow: true });
@@ -166,6 +170,12 @@ export async function inquiryCards(db: Db, leads: Lead[], caller: Pick<Inquiries
         card.pack = pack ? { id: pack.id, name: groupDisplayName(pack.name), suggested: !own } : null;
       }
     }
+    if (!noForm && l.track === 'club' && reads.club && packs) {
+      const request = signups?.get(l.signupIds[0]);
+      card.asked = askedOfClub(request, packs);
+      card.answers = answersOfClub(request, new Date(now));
+    }
+    if (!noForm && l.track === 'academy' && reads.academy) card.asked = askedOfAcademy(form);
     cards.set(l.ref, card);
   }
   return { cards, packs: (packs ?? []).map((p) => ({ id: p.id, name: groupDisplayName(p.name) })), notRead };

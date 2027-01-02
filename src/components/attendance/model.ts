@@ -33,7 +33,7 @@ export function counts(days: SessionDay[]): Map<string, number> {
 export type Lane = 1 | 2 | 3 | 4 | 'academy' | 'online';
 export const laneOf = (p: Person | undefined): Lane | null => (!p ? null : p.academy ? (p.online ? 'online' : 'academy') : (p.pack as Lane | null));
 export const LANE_HEX: Record<string, string> = { 1: GROUP_HEX[0], 2: GROUP_HEX[1], 3: GROUP_HEX[2], 4: GROUP_HEX[3], academy: '#8E7CFF', online: '#B9AEFF' };
-export const laneLabel = (l: Lane) => (l === 'academy' ? 'אקדמיה' : l === 'online' ? 'אקדמיה אונליין' : `דבוקה ${l}`);
+export const laneLabel = (l: Lane) => (l === 'academy' ? 'אקדמיה' : l === 'online' ? 'אקדמיה ONLINE' : `דבוקה ${l}`);
 
 /** How many people a lane has. Whoever trains online is not expected at the club's sessions, so they are not in the academy's. */
 export const laneSize = (sizes: AttendanceData['sizes'], lane: Lane) =>
