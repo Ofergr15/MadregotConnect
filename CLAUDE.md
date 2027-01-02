@@ -1259,6 +1259,11 @@ every route that moves a trainee to a level asks it (a new account that is opene
 Recorded staff read, **2027-01-02**: `GET /api/admin/entry-queue` (gate unchanged) gives `phoneKind`: `iphone | android | unknown`, beside a partial connection of somebody who was let in. Only the kind: no
 device name, version or address. Contract `docs/native-contracts/garmin-standing.md`, pinned by `src/__tests__/phoneKind.test.ts`.
 
+Recorded change, **2027-01-02** (Ofer's yes; no switch): every approval into the club first asks whether the same person also waits for the academy
+(`askWhereFirst`, `lib/academy/also-academy.ts`): 409 `waits_for_academy`, nothing written, and the approver answers `place: 'club' | 'academy'`. A new way to let somebody into the club calls it too.
+"academy" lets nobody in and sends nothing. The approver reads only the name, the date and form or file. On the site every approval goes through `approvalFetch`, which opens the one sheet (`WherePlace`).
+Linking a card (`linkCard`) archives an untouched line of the academy's file that holds the account. Contract `docs/native-contracts/approve-also-academy.md`, pinned by `src/__tests__/alsoAcademy.test.ts`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:

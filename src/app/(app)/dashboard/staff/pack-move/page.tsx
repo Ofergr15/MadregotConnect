@@ -20,14 +20,15 @@ import { lackingLines, movableRunners, moveErrorKey, moveRequest, watchLine } fr
 // ═════════════════════════════════════════════════════════════════════════════
 
 interface RosterRow { id: string; name: string | null; status?: string | null; groupId: string | null }
-interface GroupRow { id: string; name: string | null }
+interface GroupRow { id: string; name: string | null; testOnly?: boolean }
 
 type Phase = { kind: 'idle' } | { kind: 'checking' } | { kind: 'preview'; summary: MoveSummary } | { kind: 'moving'; summary: MoveSummary } | { kind: 'done'; summary: MoveSummary; name: string };
 
 export default function PackMovePage() {
   const t = useTranslations('staffPackMove');
   const th = useTranslations('staffHub');
-  const { data: roster, error, mutate } = useApi<RosterRow[]>('/api/athletes');
+  const { data: rosterBody, error, mutate } = useApi<{ athletes?: RosterRow[] }>('/api/athletes');
+  const roster = rosterBody?.athletes;
   const { data: groupsBody, error: groupsError, mutate: retryGroups } = useApi<{ groups?: GroupRow[] }>('/api/groups');
   const groups = useMemo(() => [...(groupsBody?.groups ?? [])].sort((a, b) => {
     const la = resolveGroup(a.name).index, lb = resolveGroup(b.name).index;
@@ -41,7 +42,7 @@ export default function PackMovePage() {
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => { setAthleteId(new URLSearchParams(window.location.search).get('athlete')); }, []);
-  const list = Array.isArray(roster) ? roster : [];
+  const list = roster ?? [];
   const person = list.find((a) => a.id === athleteId) ?? null;
   // Not read is not "no pack": then nothing is said about somebody who has one.
   const packName = (id: string | null) => (id && !groupsBody ? '' : id ? memberPackName(groups.find((g) => g.id === id)?.name) || th('noPack') : th('noPack'));
@@ -130,7 +131,7 @@ export default function PackMovePage() {
           <p className="px-1 pb-1.5 pt-4 text-[12.5px] font-extrabold text-ink-500">{t('toLabel')}</p>
           {groupsError && !groupsBody && <PartialNote onRetry={() => { void retryGroups(); }} text={t('packsUnread')} />}
           <div role="radiogroup" aria-label={t('toLabel')} className="flex flex-wrap gap-1.5">
-            {[...groups.map((g) => ({ id: g.id as string | null, name: memberPackName(g.name) || g.name || '', hex: resolveGroup(g.name).hex })), { id: null, name: t('noPackOption'), hex: '#9ca3af' }]
+            {[...groups.filter((g) => !g.testOnly).map((g) => ({ id: g.id as string | null, name: memberPackName(g.name) || g.name || '', hex: resolveGroup(g.name).hex })), { id: null, name: t('noPackOption'), hex: '#9ca3af' }]
               .filter((g) => g.id !== person.groupId)
               .map((g) => (
                 <button key={g.id ?? 'none'} type="button" role="radio" aria-checked={to === g.id} onClick={() => { setTo(g.id); reset(); }}

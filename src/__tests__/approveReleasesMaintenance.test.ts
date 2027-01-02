@@ -22,6 +22,8 @@ let updated: Record<string, unknown> | null;
 let allowWritten: string | null;
 let canApprove: boolean;
 
+// Nobody here waits for the academy too: that question has its own test (alsoAcademy.test.ts).
+vi.mock('@/lib/academy/also-academy', () => ({ askWhereFirst: async () => null }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {

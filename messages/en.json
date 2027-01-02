@@ -16613,5 +16613,18 @@
     "outgoing": "Sent by me",
     "title": "Shared workouts",
     "unknown": "This workout is no longer available"
+  },
+  "wherePlace": {
+    "title": "Where does {name} belong?",
+    "form": "There is also an open academy form, from {date}.",
+    "formNoDate": "There is also an open academy form.",
+    "file": "This name is also in the academy's file.",
+    "guess": "Matched by name only. Check that it is the same person.",
+    "academy": "Academy",
+    "academyHint": "The club request leaves the list, and they wait for a coach on the academy screen. Nothing is sent.",
+    "club": "Club",
+    "clubHint": "They join the chosen pack and get the approval message.",
+    "cancel": "Cancel",
+    "moved": "Moved to the academy. Choose a coach and accept there."
   }
 }

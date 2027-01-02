@@ -10,7 +10,7 @@ const schema: Record<string, string[]> = {
   signup_requests: ['id', 'athlete_id', 'status', 'notify_email', 'email', 'created_at'],
   email_log: ['id', 'template', 'athlete_id', 'status', 'error_code', 'created_at'],
   groups: ['id', 'name'],
-  academy_candidates: ['id', 'email', 'athlete_id'],
+  academy_candidates: ['id', 'name', 'email', 'phone', 'source', 'athlete_id', 'created_at', 'archived_at', 'accepted_at'],
 };
 const db = createMemoryDb({ schema });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
@@ -67,6 +67,14 @@ describe('POST /api/admin/approve contract', () => {
   it('400 group_required for a club applicant with no pack', async () => {
     expect(await call({ athleteId: 'nogroup' })).toMatchObject({ status: 400, body: { error: 'group_required' } });
     expect(row('nogroup').approved).toBe(false);
+  });
+  it('somebody who also waits for the academy: asked first, nothing written; "club" approves', async () => {
+    db.tables.academy_candidates.push({ id: 'c1', name: 'P', email: 'p@example.test', phone: null, source: 'instagram', athlete_id: null, created_at: null, archived_at: null, accepted_at: null });
+    expect(await call({ athleteId: 'p' })).toMatchObject({ status: 409, body: { code: 'waits_for_academy', academy: { from: 'form', sure: true } } });
+    expect(row('p').approved).toBe(false);
+    expect(outbound()).toBe(0);
+    expect((await call({ athleteId: 'p', place: 'club' })).status).toBe(200);
+    expect(row('p').approved).toBe(true);
   });
   it('200 approves, stamps approved_by, and notifies once', async () => {
     const r = await call({ athleteId: 'p' });

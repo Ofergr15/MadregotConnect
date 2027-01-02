@@ -1,5 +1,6 @@
 'use client';
 
+import { approvalFetch } from '@/lib/onboarding/approval-fetch';
 import { TASK_LABEL_KEY } from '@/components/onboarding/task-meta';
 import { Suspense, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -277,7 +278,7 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
     setMailFailed(null);
     setRefused(null);
     try {
-      const res = await fetch(action === 'approve' ? '/api/admin/approve' : '/api/admin/entry-queue/nudge', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) });
+      const res = await approvalFetch(action === 'approve' ? '/api/admin/approve' : '/api/admin/entry-queue/nudge', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) });
       const out = res.ok ? await res.json().catch(() => null) : null;
       if (res.ok && action === 'remind' && !reminderWent(out)) { setMailFailed('reminderFailed'); setSent('fail'); return; }
       if (res.ok) { setDid(action); setMailFailed(mailNotSentKey(out)); }

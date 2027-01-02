@@ -119,7 +119,7 @@ describe('approving notifications, on a page left open', () => {
 
 describe('moving a runner', () => {
   it('nobody to move: what to do; not read: a retry', () => {
-    h.reads = { '/api/athletes': { data: [] }, '/api/groups': { data: { groups: [] } } };
+    h.reads = { '/api/athletes': { data: { athletes: [] } }, '/api/groups': { data: { groups: [] } } };
     const ui = draw(<PackMovePage />);
     expect(text()).toContain(he.staffPackMove.emptyTitle);
     expect(ui.getByRole('link', { name: he.staffPackMove.toQueue }).getAttribute('href')).toBe('/dashboard/entry-queue');
@@ -129,7 +129,7 @@ describe('moving a runner', () => {
     expect(h.retried).toEqual(['/api/athletes']);
   });
   it('the packs were not read: said, so "no pack" is not the only thing on offer in silence', () => {
-    h.reads = { '/api/athletes': { data: [{ id: 'r1', name: 'Runner One', groupId: null, status: 'active' }] }, '/api/groups': err(500) };
+    h.reads = { '/api/athletes': { data: { athletes: [{ id: 'r1', name: 'Runner One', groupId: null, status: 'active' }] } }, '/api/groups': err(500) };
     const ui = draw(<PackMovePage />);
     fireEvent.click(ui.getByRole('button', { name: /Runner One/ }));
     expect(text()).toContain(he.staffPackMove.packsUnread);
@@ -137,7 +137,7 @@ describe('moving a runner', () => {
     expect(h.retried).toEqual(['/api/groups']);
   });
   it('the packs were not read: a runner who has one is not shown as with none', () => {
-    h.reads = { '/api/athletes': { data: [{ id: 'r1', name: 'Runner One', groupId: 'g1', status: 'active' }] }, '/api/groups': err(500) };
+    h.reads = { '/api/athletes': { data: { athletes: [{ id: 'r1', name: 'Runner One', groupId: 'g1', status: 'active' }] } }, '/api/groups': err(500) };
     const ui = draw(<PackMovePage />);
     expect(text()).not.toContain(he.staffHub.noPack);
     fireEvent.click(ui.getByRole('button', { name: /Runner One/ }));

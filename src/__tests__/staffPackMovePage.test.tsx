@@ -41,7 +41,7 @@ const summary = (over: Partial<MoveSummary['watch']> = {}, rest: Partial<MoveSum
   watch: { paceVariantChanges: true, onWatchDays: [0, 2], resendDays: [2], leftDays: [], missingDays: [], reason: 'resend', summaryHe: '', ...over },
   cancelsPending: null, notifiesRunner: true, ...rest,
 });
-const seed = () => { h.byKey['/api/athletes'] = { data: roster }; h.byKey['/api/groups'] = { data: groups }; };
+const seed = () => { h.byKey['/api/athletes'] = { data: { athletes: roster, syncKnown: true } }; h.byKey['/api/groups'] = { data: groups }; };
 
 describe('pack-move-view', () => {
   it('request body: reason only when given', () => {
@@ -74,6 +74,15 @@ describe('pack-move-view', () => {
 });
 
 describe('the page', () => {
+  it('the fourth pack is offered by its name; a pack of test accounts only is not', () => {
+    seed();
+    h.byKey['/api/groups'] = { data: { groups: [{ id: G2, name: 'דבוקה 4' }, { id: 'zz', name: 'Review Demo', testOnly: true }] } };
+    const { container } = render(<PackMovePage />);
+    fireEvent.click(container.querySelector('[data-runner]')!);
+    expect(container.textContent).toContain('דבוקה 4');
+    expect(container.textContent).not.toContain('Review Demo');
+  });
+
   it('refused (403): staff-only notice, no roster', () => {
     h.byKey['/api/athletes'] = { error: Object.assign(new Error('403'), { status: 403 }) };
     const { container } = render(<PackMovePage />);
