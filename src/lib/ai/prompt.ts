@@ -10,10 +10,10 @@ Return ONLY valid JSON matching this schema:
       "dayOfWeek": 0,
       "name": "Interval Session",
       "description": "Optional notes for the athlete",
-      "workoutKey": "day-2-part-1-warmup",
+      "workoutKey": "day-0-part-1-single",
       "partIndex": 1,
       "partCount": 1,
-      "partKind": "single|warmup|test|main|cooldown|morning|evening",
+      "partKind": "single|morning|evening",
       "optional": false,
       "expectedDistanceM": 12000,
       "expectedDurationSec": null,
@@ -115,21 +115,23 @@ If all 3 columns have the SAME pace (e.g., easy runs, warmup at 5:00), set group
 ## Multiple separately recorded parts on one day
 
 The default is ONE workout object per day. Split a day into multiple workout objects
-only when the document clearly describes independently recorded efforts, especially:
-- warmup run + a named distance test/race + a separate remaining workout/cooldown
+only when the document clearly describes independently recorded efforts:
 - explicit morning/evening sessions
-- explicit instructions to stop/save/restart the watch
+- explicit instructions to stop/save/restart the watch (then partKind "single" for each)
+
+A warmup, a race or a test, and a cooldown written under one day are ONE workout, recorded in one go.
+They are its steps, never parts: a named race ("מרתון טבריה - 10 ק״מ") or a test ("מבחן 3000") is a step like any other.
 
 All parts use the same dayOfWeek and MUST have:
 - the same partCount
 - sequential partIndex starting at 1
 - a deterministic workoutKey: "day-{dayOfWeek}-part-{partIndex}-{short-kind}"
-- partKind: morning, evening, warmup, test, main, cooldown, or single
+- partKind: morning, evening, or single
 - expectedDistanceM/expectedDurationSec when the document gives enough information
 - distanceToleranceM (about 5-10%, minimum 150m)
 - concise activityNameTokens in Hebrew and/or English
 
-Each part contains ONLY its own steps. Do not repeat warmup/cooldown across parts.
+Each part contains ONLY its own steps, its own warmup and cooldown included.
 
 ### Two sessions in one day (morning + evening) — MANDATORY split
 
@@ -163,11 +165,11 @@ Worked example — Tuesday printed as:
 2. partIndex 2, partKind "evening", optional true,
    workoutKey "day-2-part-2-evening", steps = the 6 km and the x20 500 m repeat
 
-Example — Tuesday says warmup, "מבחן 3000", then the rest of the workout:
-1. Tuesday part 1: warmup only, partKind "warmup"
-2. Tuesday part 2: exactly 3000m test, partKind "test", expectedDistanceM 3000,
-   distanceToleranceM 200, tokens ["3000", "test", "מבחן"]
-3. Tuesday part 3: remaining work/cooldown, partKind "main"
+Example — Friday says "12 – 15 ק״מ", then: חימום קצר / מרתון טבריה – 10 ק״מ / שחרור עצמאי
+→ exactly ONE object, partCount 1, partKind "single", distanceMinKm 12, distanceMaxKm 15, three steps:
+1. type "warmup", durationType "open", notes "חימום קצר"
+2. type "interval", durationType "distance", durationValue 10000, notes "מרתון טבריה – 10 ק״מ"
+3. type "cooldown", durationType "open", notes "שחרור עצמאי"
 
 The three pace-group variants are NOT separate parts. Extract one canonical list,
 then use target/group2/group3 pace or heart-rate fields on each step.
