@@ -20,7 +20,7 @@ import { lackingLines, movableRunners, moveErrorKey, moveRequest, watchLine } fr
 // ═════════════════════════════════════════════════════════════════════════════
 
 interface RosterRow { id: string; name: string | null; status?: string | null; groupId: string | null }
-interface GroupRow { id: string; name: string | null }
+interface GroupRow { id: string; name: string | null; testOnly?: boolean }
 
 type Phase = { kind: 'idle' } | { kind: 'checking' } | { kind: 'preview'; summary: MoveSummary } | { kind: 'moving'; summary: MoveSummary } | { kind: 'done'; summary: MoveSummary; name: string };
 
@@ -131,7 +131,7 @@ export default function PackMovePage() {
           <p className="px-1 pb-1.5 pt-4 text-[12.5px] font-extrabold text-ink-500">{t('toLabel')}</p>
           {groupsError && !groupsBody && <PartialNote onRetry={() => { void retryGroups(); }} text={t('packsUnread')} />}
           <div role="radiogroup" aria-label={t('toLabel')} className="flex flex-wrap gap-1.5">
-            {[...groups.map((g) => ({ id: g.id as string | null, name: memberPackName(g.name) || g.name || '', hex: resolveGroup(g.name).hex })), { id: null, name: t('noPackOption'), hex: '#9ca3af' }]
+            {[...groups.filter((g) => !g.testOnly).map((g) => ({ id: g.id as string | null, name: memberPackName(g.name) || g.name || '', hex: resolveGroup(g.name).hex })), { id: null, name: t('noPackOption'), hex: '#9ca3af' }]
               .filter((g) => g.id !== person.groupId)
               .map((g) => (
                 <button key={g.id ?? 'none'} type="button" role="radio" aria-checked={to === g.id} onClick={() => { setTo(g.id); reset(); }}
