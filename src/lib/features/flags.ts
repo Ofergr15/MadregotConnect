@@ -280,6 +280,10 @@ export const FEATURES = {
   native_mgmt_access: { label: 'ניהול גישה (אפליקציה)', defaultEnabled: false },
   native_mgmt_birthdays: { label: 'ימי הולדת (אפליקציה)', defaultEnabled: false },
   // כספים (b22, native Features/Finance): manager-only finance screen — GET /api/admin/finance, POST /api/admin/finance/remind.
+  /** The month's payment status of an academy trainee, in three: paid, a free month, not paid. On the person's card and in the payments screens;
+   *  marking a free month (POST /api/academy/payments `mark_free`). Admins only, by the route. Needs migration 474 and `native_mgmt_finance`.
+   *  Off = the screens as before, and no new free month; months already marked free stay free. */
+  native_mgmt_payment_month: { label: 'אקדמיה: סטטוס תשלום לחודש, שולם, חודש חינם או לא שולם (אפליקציה)', defaultEnabled: false },
   native_mgmt_finance: { label: 'כספים (אפליקציה)', defaultEnabled: false },
   native_mgmt_content: { label: 'ניהול תוכן (אפליקציה)', defaultEnabled: false },
   native_mgmt_pack_moves: { label: 'העברות בין דבוקות (אפליקציה)', defaultEnabled: false },

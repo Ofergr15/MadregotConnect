@@ -11512,6 +11512,7 @@
     "state_awaiting_link": "ממתין לקישור",
     "state_cancelled": "בוטל",
     "state_failed": "הוראת קבע נכשלה",
+    "state_free": "חודש חינם",
     "state_link_overdue": "קישור ללא מענה",
     "state_link_pending": "קישור נשלח",
     "state_paid": "שולם",

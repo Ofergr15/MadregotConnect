@@ -11512,6 +11512,7 @@
     "state_awaiting_link": "Awaiting link",
     "state_cancelled": "Cancelled",
     "state_failed": "Standing order failed",
+    "state_free": "Free month",
     "state_link_overdue": "Link unanswered",
     "state_link_pending": "Link sent",
     "state_paid": "Paid",

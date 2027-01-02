@@ -8,10 +8,23 @@ import { noteSwallowed } from '@/lib/errors/swallowed';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { israelToday } from '@/lib/utils';
 import { isRosterTrainee } from '@/lib/academy/report';
-import type { BillingRecord, BillingStatus, TraineeBillingInput } from '@/lib/academy/payments';
+import type { BillingRecord, BillingStatus, PaymentRecord, TraineeBillingInput } from '@/lib/academy/payments';
 
 export const BILLING_COLUMNS =
   'athlete_id, status, monthly_amount_ils, link_sent_at, activated_at, failed_at, cancelled_at, note';
+
+/** `kind` is migration 474: read through selectKnownColumns, so a database without it answers with paid months only. */
+export const PAYMENT_COLUMNS = 'athlete_id, period, amount_ils, source, kind';
+
+export function toPayment(row: Record<string, unknown>): PaymentRecord {
+  return {
+    athleteId: String(row.athlete_id),
+    period: String(row.period),
+    amountIls: row.amount_ils === null || row.amount_ils === undefined ? null : Number(row.amount_ils),
+    source: (row.source as PaymentRecord['source']) || 'manual',
+    kind: row.kind === 'free' ? 'free' : 'paid',
+  };
+}
 
 export function toBilling(row: Record<string, unknown>): BillingRecord {
   return {

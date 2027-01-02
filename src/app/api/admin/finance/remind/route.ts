@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { isMissingTable, selectKnownColumns } from '@/lib/supabase/schema-drift';
 import { buildPaymentBoard, paymentReminderText, type PaymentRecord } from '@/lib/academy/payments';
-import { BILLING_COLUMNS, loadRoster, toBilling } from '@/lib/academy/payments-server';
+import { BILLING_COLUMNS, loadRoster, PAYMENT_COLUMNS, toBilling, toPayment } from '@/lib/academy/payments-server';
 import { REMINDABLE, monthKey } from '@/lib/finance/summary';
 import { neutralPaymentCopy } from '@/lib/notifications/neutral-push';
 import { notifyAthlete } from '@/lib/push';
@@ -45,15 +45,12 @@ export async function POST(request: Request) {
     const now = new Date();
     const month = monthKey(now);
     const period = `${month}-01`;
-    const paid = await db.from('academy_payments').select('athlete_id, period, amount_ils, source').eq('athlete_id', athleteId).eq('period', period);
+    const paid = await selectKnownColumns((cols) => db.from('academy_payments').select(cols).eq('athlete_id', athleteId).eq('period', period), PAYMENT_COLUMNS);
     if (paid.error) {
       console.error('remind: academy_payments read failed:', errorCode(paid.error));
       return NextResponse.json({ error: 'payments unavailable' }, { status: 503 });
     }
-    const payments: PaymentRecord[] = (paid.data || []).map((r) => ({
-      athleteId: String(r.athlete_id), period: String(r.period),
-      amountIls: r.amount_ils == null ? null : Number(r.amount_ils), source: (r.source as PaymentRecord['source']) || 'manual',
-    }));
+    const payments: PaymentRecord[] = ((paid.data || []) as unknown as Record<string, unknown>[]).map(toPayment);
     const b = (billing.data || [])[0];
     const board = buildPaymentBoard({
       trainees: [{ ...roster[0], billing: b ? toBilling(b as Record<string, unknown>) : null }], payments, period, today: now,

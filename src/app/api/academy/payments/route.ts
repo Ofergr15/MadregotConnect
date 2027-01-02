@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
-import { BILLING_COLUMNS, loadRoster, toBilling } from '@/lib/academy/payments-server';
-import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { BILLING_COLUMNS, loadRoster, PAYMENT_COLUMNS, toBilling, toPayment } from '@/lib/academy/payments-server';
+import { isMissingColumn, isMissingTable, selectKnownColumns } from '@/lib/supabase/schema-drift';
+import { isFeatureEnabled } from '@/lib/features/server';
 import { israelToday } from '@/lib/utils';
 import {
   buildPaymentBoard, mentorPayouts, perTraineeEconomics, periodOf,
@@ -19,7 +20,7 @@ export const dynamic = 'force-dynamic';
  *
  *   GET  /api/academy/payments?period=2026-09-01   → the board, the KPIs and the mentor payouts
  *   GET  /api/academy/payments?mode=eligible       → { mayPay, reason? } — the hub's cheap "may I open it?"
- *   POST /api/academy/payments                     → mark a status, mark a month paid, set a rate
+ *   POST /api/academy/payments                     → mark a status, mark a month paid or free, set a rate
  *
  * ── MANAGER ONLY, BOTH WAYS ───────────────────────────────────────────────────────────────
  *
@@ -108,18 +109,11 @@ export async function GET(request: Request) {
       return [rec.athleteId, rec];
     }));
 
-    const paid = await supabase
-      .from('academy_payments')
-      .select('athlete_id, period, amount_ils, source')
-      .eq('period', period);
+    const paid = await selectKnownColumns(
+      (cols) => supabase.from('academy_payments').select(cols).eq('period', period), PAYMENT_COLUMNS);
     // A failed read must not render as "nobody paid" — that would put the whole roster on the unpaid list.
     if (paid.error) return NextResponse.json({ error: 'Failed to read payments', code: 'server-error' }, { status: 500 });
-    const payments: PaymentRecord[] = (paid.data || []).map(r => ({
-      athleteId: String(r.athlete_id),
-      period: String(r.period),
-      amountIls: r.amount_ils === null || r.amount_ils === undefined ? null : Number(r.amount_ils),
-      source: (r.source as PaymentRecord['source']) || 'manual',
-    }));
+    const payments: PaymentRecord[] = ((paid.data || []) as unknown as Record<string, unknown>[]).map(toPayment);
 
     const roster = await loadRoster(supabase, { period, paidIds: new Set(payments.map(p => p.athleteId)) });
 
@@ -268,7 +262,7 @@ export async function POST(request: Request) {
     }
 
     // ── This month was collected. ───────────────────────────────────────────────────────────
-    if (action === 'mark_paid' || action === 'unmark_paid') {
+    if (action === 'mark_paid' || action === 'unmark_paid' || action === 'mark_free') {
       const period = periodOf(body.period ? String(body.period) : israelToday());
       if (!period) return NextResponse.json({ error: 'period is not a date' }, { status: 400 });
 
@@ -281,6 +275,26 @@ export async function POST(request: Request) {
           return NextResponse.json({ error: 'Could not undo the marking' }, { status: 500 });
         }
         return NextResponse.json({ ok: true, period });
+      }
+
+      // A free month is the same row with no amount, so a month is either paid or free and never both.
+      if (action === 'mark_free') {
+        if (!(await isFeatureEnabled('native_mgmt_payment_month', caller.athleteId, supabase).catch(() => false))) {
+          return NextResponse.json({ error: 'Unknown action', code: 'feature_off' }, { status: 404 });
+        }
+        const { error } = await supabase.from('academy_payments').upsert({
+          athlete_id: athleteId, period, kind: 'free', amount_ils: null, source: 'manual',
+          marked_at: now, marked_by: caller.athleteId, note: typeof body.note === 'string' ? body.note : null,
+        }, { onConflict: 'athlete_id,period' });
+        if (error) {
+          // Without `kind` the row would read as a paid month, so nothing is saved.
+          if (isMissingTable(error) || isMissingColumn(error, 'kind')) {
+            return NextResponse.json({ error: 'Migration 474 has not run', code: 'table_missing' }, { status: 503 });
+          }
+          console.error('mark_free failed:', errorCode(error));
+          return NextResponse.json({ error: 'Could not mark the free month', code: 'server-error' }, { status: 500 });
+        }
+        return NextResponse.json({ ok: true, period, state: 'free' });
       }
 
       // The amount falls back to the agreed monthly fee, and is COPIED rather than joined: the
@@ -296,7 +310,7 @@ export async function POST(request: Request) {
         }
         amount = money(row?.monthly_amount_ils);
       }
-      const { error } = await supabase.from('academy_payments').upsert({
+      const mark = {
         athlete_id: athleteId,
         period,
         amount_ils: amount,
@@ -306,7 +320,12 @@ export async function POST(request: Request) {
         marked_at: now,
         marked_by: caller.athleteId,
         note: typeof body.note === 'string' ? body.note : null,
-      }, { onConflict: 'athlete_id,period' });
+      };
+      const save = (row: Record<string, unknown>) =>
+        supabase.from('academy_payments').upsert(row, { onConflict: 'athlete_id,period' });
+      // `kind` is named so that a free month marked as paid stops being free.
+      let { error } = await save({ ...mark, kind: 'paid' });
+      if (isMissingColumn(error, 'kind')) ({ error } = await save(mark));
       if (error) {
         if (isMissingTable(error)) return NextResponse.json({ error: 'Migration 115 has not run', code: 'table_missing' }, { status: 503 });
         console.error('mark_paid failed:', errorCode(error));
