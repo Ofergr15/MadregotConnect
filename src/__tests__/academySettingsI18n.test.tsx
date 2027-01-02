@@ -37,8 +37,6 @@ describe('AcademySettings copy', () => {
     for (const s of [
       'מבחני מדידה',
       "מבחני בנצ'מרק שאפשר למדוד לפיהם את המתאמנים.",
-      'מקומות למאמן',
-      'מתאמנים למאמן',
       'צפצוף על קצב',
       'אין צפצוף על קצב לאף אחד, גם למי שבחרו בו',
       'סטייה מותרת מהתוכנית',
@@ -61,7 +59,6 @@ describe('AcademySettings copy', () => {
     const text = await show('en');
     for (const s of [
       'Benchmark tests',
-      'Spots per coach',
       'Beep on pace',
       'Nobody gets the beep on pace, not even those who chose it',
       'For example: a target of 5:00 per km with ±10 sec counts as in range between 4:50 and 5:10.',

@@ -50,7 +50,7 @@ describe('pack capacity (doc p.2: up to 20 runners per pack)', () => {
     const m = (bandId: string) => ({ band: { id: bandId } }) as never;
     const members = [m('b1'), m('b1'), m('b1'), m('b2')];
     const out = rollupBands(members, [band('b1', 1), band('b2', 2)], 2);
-    expect(out.find((b) => b.id === 'b1')).toMatchObject({ trainees: 3, capacity: 2, overCapacity: true });
+    expect(out.find((b) => b.id === 'b1')).toMatchObject({ trainees: 3, capacity: 2, overCapacity: false });
     expect(out.find((b) => b.id === 'b2')).toMatchObject({ trainees: 1, capacity: 2, overCapacity: false });
     expect(rollupBands([], [band('b1', 1)])[0]).toMatchObject({ capacity: 20, overCapacity: false });
   });

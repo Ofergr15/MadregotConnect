@@ -27,7 +27,7 @@ import { latestEcho } from '@/lib/academy/latest-echo';
 import type { LinkableAthlete } from '@/lib/academy/link';
 import { CharacterizationSheet } from './CharacterizationForm';
 import { LinkAthleteSheet } from './LinkAthleteSheet';
-import { AcceptSheet, EmailHistory, InviteSheet, type CandidateEmail, type FunnelCoach } from './AdmitSheets';
+import { AcceptSheet, EmailHistory, InviteSheet, type CandidateEmail, type FunnelCoach, type FunnelPack } from './AdmitSheets';
 import { initialsOf } from './types';
 
 // ── The candidates board ─────────────────────────────────────────────────────
@@ -85,6 +85,10 @@ type CardExtras = {
   coachName?: string | null;
   /** Their coaches' ids — chosen up front for an existing trainee, so accepting is one tap. */
   coachIds?: string[];
+  /** The level they asked for and the one staff chose; the academy pack they are in now. */
+  level?: { asked: number | null; staff: number | null };
+  track?: { asked: 'teams' | 'online' | null; staff: 'teams' | 'online' | null };
+  bandId?: string | null;
 };
 
 /** `lib/academy/link-server.ts` ClubMatch, as the board reads it. */
@@ -97,6 +101,8 @@ interface FunnelResponse {
   /** Whether this reader may invite and accept (manager or academy coach). */
   me?: { canAdmit: boolean; isManager: boolean; athleteId: string | null };
   coaches?: FunnelCoach[];
+  packs?: FunnelPack[];
+  notRead?: string[];
   /** False before migration 135: the accept takes one coach. */
   multiCoach?: boolean;
 }
@@ -1495,6 +1501,11 @@ export function CandidateFunnel({
             myId={data.me.athleteId}
             linked={!!open.athleteId}
             presetCoachIds={open.coachIds}
+            packs={data.packs}
+            packsNotRead={data.notRead?.includes('packs')}
+            level={open.level}
+            track={open.track}
+            bandId={open.bandId}
             multiCoach={data.multiCoach}
             onDone={() => void load()}
           />

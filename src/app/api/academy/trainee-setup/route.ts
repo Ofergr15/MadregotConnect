@@ -1,9 +1,10 @@
 import { EXISTING_SOURCE } from '@/lib/academy/funnel';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { mayCoach } from '@/lib/academy/pairing-server';
-import { keptOutOf, ONLINE_NOT_INJURED } from '@/lib/academy/injured-band';
+import { followPack, packOfAnother } from '@/lib/academy/pack-coach';
+import { keptOutOf, ONLINE_NO_PACK } from '@/lib/academy/injured-band';
 import { apiError } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
 import { isCoachingType, setupMissing } from '@/lib/academy/trainee-setup';
@@ -102,7 +103,7 @@ function notRead(...errors: unknown[]): Response | null {
 }
 
 /** The level, only while it is still the one that was shown: the check and the write are one statement. */
-async function moveLevel(db: ReturnType<typeof createServerClient>, athleteId: string, from: string | null, to: string | null): Promise<NextResponse> {
+async function moveLevel(db: ReturnType<typeof createServerClient>, caller: VerifiedCaller, athleteId: string, from: string | null, to: string | null): Promise<NextResponse> {
   const failed = (step: string, error: unknown) => {
     console.error(`[academy/trainee-setup] level ${step} failed:`, errorCode(error));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
@@ -110,7 +111,10 @@ async function moveLevel(db: ReturnType<typeof createServerClient>, athleteId: s
   const write = db.from('athletes').update({ academy_band_id: to }).eq('id', athleteId).eq('coach_id', COACH_ID).eq('is_academy', true);
   const { data, error } = await (from === null ? write.is('academy_band_id', null) : write.eq('academy_band_id', from)).select('id');
   if (error) return failed('save', error);
-  if (data?.length) return NextResponse.json({ ok: true, bandId: to });
+  if (data?.length) {
+    const coach = from === to ? undefined : (await followPack(db, caller, to, [{ id: athleteId }])).get(athleteId);
+    return NextResponse.json({ ok: true, bandId: to, ...(coach ? { coach } : {}) });
+  }
   const now = await db.from('athletes').select('is_academy, academy_band_id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
   if (now.error) return failed('re-read', now.error);
   const row = now.data as { is_academy: boolean | null; academy_band_id: string | null } | null;
@@ -244,7 +248,8 @@ export async function PUT(request: Request) {
       return null;
     });
     if (!kept) return NextResponse.json({ error: 'Failed to save' }, { status: 503 });
-    if (kept.size) return NextResponse.json({ error: 'A trainee of ONLINE moves to TEAMS before the pack of the injured', code: ONLINE_NOT_INJURED }, { status: 409 });
+    if (kept.size) return NextResponse.json({ error: 'A trainee of ONLINE is in no pack: they move to TEAMS first', code: ONLINE_NO_PACK }, { status: 409 });
+    if (b.bandId !== shown?.level && await packOfAnother(db, g.caller, b.bandId as string | null)) return NextResponse.json({ error: 'This pack is another coach’s', code: 'pack_not_yours' }, { status: 403 });
     patch.academy_band_id = b.bandId;
   }
   if (b && 'baseline' in b) {
@@ -252,11 +257,12 @@ export async function PUT(request: Request) {
     if (res) return res;
   }
   if (!Object.keys(patch).length) return NextResponse.json({ ok: true });
-  if (shown) return moveLevel(db, athleteId, shown.level as string | null, b!.bandId as string | null);
+  if (shown) return moveLevel(db, g.caller, athleteId, shown.level as string | null, b!.bandId as string | null);
   const { error } = await db.from('athletes').update(patch).eq('id', athleteId).eq('coach_id', COACH_ID);
   if (error) {
     console.error('[academy/trainee-setup] save failed:', errorCode(error));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
+  if (typeof patch.academy_band_id === 'string') await followPack(db, g.caller, patch.academy_band_id, [{ id: athleteId }]);
   return NextResponse.json({ ok: true });
 }
