@@ -27,6 +27,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | club board day bars `groupDayKm` + `lastWeek` (13.12) | #562 + this PR | `club-board-days.md` | `native_club_day_bars` (native-only; fields always sent) |
 | week story `highlight.biggestInWeeks` (day 13.12, 9) | #558 | `week-story-highlight.md` | none (additive) |
 | online academy (13.12, E11) | #557 | `academy-online.md` | `native_academy_online` |
+| public shelters, the red button (2.1.2027) | this PR | `shelters.md` | `shelter_button` (the route is not behind it) |
 | academy applicant: track, level, move to the club (1.1.2027) | this PR | `academy-applicant-place.md` | `native_mgmt_applicant_card` (app only) |
 | online academy staff: track + season Zoom (13.12 B5) | #568 | `academy-online.md` | `native_academy_online` |
 | choosing a trainee's track (item 165, 25.12): `academy/members` `academyTrack`, where null = nobody chose yet (in `auth/me` null = under 21); `academyTrackOff: "u21"` = nothing to choose | this PR | `academy-online.md` | `academy_track_choice` |

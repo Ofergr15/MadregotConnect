@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**778 enablement keys**: 247 server-gated, 16 read only by web UI, 0 read only on the native branch, **515 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**780 enablement keys**: 247 server-gated, 17 read only by web UI, 0 read only on the native branch, **516 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -809,6 +809,8 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `signup_approved_mail_app` | הרשמה: מייל האישור למי ששלח מהאפליקציה, בלי הוראות התקנה (לכל המועדון) | off |  admin-only | `lib/onboarding/app-mail.ts` | — | — | — | server-gated |
 | `approved_app_link` | הרשמה: קישור להורדת האפליקציה לאייפון במייל האישור ובדף ההצטרפות (לכל המועדון) | off |  admin-only | `lib/onboarding/app-mail.ts` | — | `lib/onboarding/app-link.ts` | — | server-gated |
 | `signup_pending_words` | הרשמה באתר: שתי שורות הסבר במסך ההמתנה (לכל המועדון) | off | yes admin-only | — | — | `components/onboarding/SignupPendingWords.tsx` | — | catalog-only |
+| `shelter_button` | חירום: כפתור אדום למקלט הקרוב, בראש כל מסך (אפליקציה ואתר) | off |  admin-only | — | `components/shelter/ShelterBar.tsx` | — | — | web-read |
+| `shelter_alert_read` | חירום: האפליקציה קוראת את קובץ ההתרעות ומבליטה את כפתור המקלט (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `web_signup_v3` | הרשמה באתר: העיצוב החדש, ארבעה מסלולים בדף אחד (לכל המועדון) | on |  admin-only | `lib/join/signup-flow-server.ts` | — | `app/academy/page.tsx`, `app/join/onboard/layout.tsx` +5 | — | server-gated |
 | `signup_mail_follows_routing` | הרשמה: המייל על בקשה חדשה נשלח למי שנבחר במסך ההתראות (לכל המועדון) | off |  admin-only | `lib/notifications/signup-mail.ts` | — | `lib/email/index.ts` | — | server-gated |
 | `shared_address_room` | הרשמה: מקום להרבה אנשים מאותה רשת, לשעות של אירוע (לכל המועדון) | off |  admin-only | `lib/onboarding/shared-address.ts` | — | — | — | server-gated |
