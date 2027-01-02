@@ -1,7 +1,8 @@
-import { after } from 'next/server';
 import { clientIdOf, insertOnce } from '@/lib/api/client-id';
-import { answer, blocksOf, conversation, failed, memberChatGate, packNames, peopleFor, personOut, refuse } from '@/lib/member-chat/server';
+import { answer, blocksOf, conversation, failed, later, markDelivered, memberChatGate, packNames, peopleFor, personOut, refuse } from '@/lib/member-chat/server';
 import { MEMBER_CHAT_TABLE, MEMBER_PAGE, MEMBER_TEXT_MAX, pairKey, PER_HOUR, retryAfter, toMessage, UUID, type MessageRow } from '@/lib/member-chat/rules';
+import { readersShownTo } from '@/lib/chat-receipts';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { academyThreadMessageCopy } from '@/lib/notifications/copy';
 import { notifyAthlete } from '@/lib/push';
 import { isStaffRow } from '@/lib/youth/world';
@@ -14,7 +15,9 @@ export const dynamic = 'force-dynamic';
 //
 // One conversation of the caller with one other member. `blocked` = the caller blocked them: nothing can be sent until they undo it (409).
 // When it is the other one who blocked, the message is kept as held: they never get it, and the answer says nothing about it.
+// The caller's own messages say how far they got (`receipt`); a held one stays `sent`. Fetching is what makes theirs "delivered".
 const COLS = 'id, sender_id, recipient_id, body, created_at';
+const TICKS = `${COLS}, held, read_at`;
 const idOf = (v: unknown) => (typeof v === 'string' && UUID.test(v.trim()) ? v.trim().toLowerCase() : null);
 
 export async function GET(request: Request) {
@@ -27,16 +30,22 @@ export async function GET(request: Request) {
     if (!other || (before && !Number.isFinite(Date.parse(before)))) return refuse(400, 'bad_request');
     const person = (await peopleFor(me, [other])).get(other);
     if (!person) return refuse(404, 'not_found');
-    let q = conversation(me, other, COLS);
-    if (before) q = q.lt('created_at', new Date(before).toISOString());
-    const [{ data, error }, blocks, packs] = await Promise.all([
-      q.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(MEMBER_PAGE + 1), blocksOf(me.db, me.id), packNames(me.db),
-    ]);
+    const page = (columns: string) => {
+      const q = conversation(me, other, columns);
+      return (before ? q.lt('created_at', new Date(before).toISOString()) : q)
+        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(MEMBER_PAGE + 1);
+    };
+    const withTicks = async () => {
+      const r = await page(`${TICKS}, delivered_at`);
+      return isMissingColumn(r.error) ? page(TICKS) : r; // before migration 473
+    };
+    const [{ data, error }, blocks, packs, readers] = await Promise.all([withTicks(), blocksOf(me.db, me.id), packNames(me.db), readersShownTo(me.db, me.id, [other])]);
     if (error) throw error;
     const rows = (data ?? []) as unknown as MessageRow[];
+    if (!blocks.mine.has(other) && rows.some((r) => r.recipient_id === me.id && !r.delivered_at)) await later(() => markDelivered(me, [other]));
     return answer({
       ...personOut(person, packs), blocked: blocks.mine.has(other),
-      messages: rows.slice(0, MEMBER_PAGE).reverse().map((r) => toMessage(r, me.id)), hasMore: rows.length > MEMBER_PAGE,
+      messages: rows.slice(0, MEMBER_PAGE).reverse().map((r) => toMessage(r, me.id, readers.has(other))), hasMore: rows.length > MEMBER_PAGE,
     });
   } catch (err) { return failed('GET messages', err); }
 }
@@ -88,7 +97,7 @@ export async function POST(request: Request) {
           });
         } catch (err) { console.error('[member-chat] push:', errorCode(err)); }
       };
-      try { after(tell); } catch { await tell(); } // outside a request there is no "after"
+      await later(tell);
     }
     return answer({ message: toMessage(data, me.id) }, 201);
   } catch (err) { return failed('POST message', err); }

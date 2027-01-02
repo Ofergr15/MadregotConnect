@@ -1,13 +1,13 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { resolveFeature, type EnablementRow } from '@/lib/features/flags';
 import { readEnablementRows } from '@/lib/features/server';
-import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { errorCode } from '@/lib/errors/swallowed';
-import { pairKey, standingOf, type PersonRow } from './rules';
+import { MEMBER_CHAT_TABLE, pairKey, standingOf, type PersonRow } from './rules';
 
 /**
  * Who may write to whom (owner, 31.12: every member to every member). Contract: docs/native-contracts/member-chat.md.
@@ -102,3 +102,19 @@ export const personOut = (p: PersonRow, packs: Map<string, string>) =>
 /** The caller's own view of a conversation: never what was held back from them. */
 export const conversation = (me: Me, other: string, columns: string) =>
   me.db.from('member_messages').select(columns).eq('pair_key', pairKey(me.id, other)).or(`sender_id.eq.${me.id},held.eq.false`);
+
+/** After the answer; outside a request there is no "after". */
+export async function later(work: () => Promise<void>) {
+  try { after(work); } catch { await work(); }
+}
+
+/**
+ * The caller's app has just fetched what these people wrote: their messages are delivered (473). Never a held one, which the
+ * caller does not get. It only makes a tick, so a failure never costs the answer; without the column nothing is written.
+ */
+export async function markDelivered(me: Me, senders: string[]): Promise<void> {
+  if (!senders.length) return;
+  const { error } = await me.db.from(MEMBER_CHAT_TABLE).update({ delivered_at: new Date().toISOString() })
+    .eq('recipient_id', me.id).in('sender_id', senders).eq('held', false).is('delivered_at', null);
+  if (error && !isMissingColumn(error)) console.error('[member-chat] delivered:', errorCode(error));
+}

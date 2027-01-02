@@ -4,7 +4,8 @@ import { MEMBER_CHAT_TABLE, pairKey, UUID } from '@/lib/member-chat/rules';
 export const dynamic = 'force-dynamic';
 
 // POST /api/member-chat/read { athleteId, upTo } → { ok: true }: the caller has read this conversation up to a message's `at`.
-// Only the caller's own unread count uses it. The other person is not told.
+// The caller's own unread count uses it, and the other person's ticks (GET messages, `receipt`), unless one of the two turned
+// read receipts off.
 export async function POST(request: Request) {
   try {
     const me = await memberChatGate(request);

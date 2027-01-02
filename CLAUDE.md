@@ -1186,6 +1186,8 @@ private conversations between **any two members**, the first adult-to-adult priv
 - Both must be known to be 21 or more (`standingOf`): under 21, and a missing birth date, are refused and not listed. Staff are not an exception.
 - Block: whoever blocked cannot write (409) and does not see the conversation in the list. Whoever **was** blocked is never told: their message is
   saved as `held` and never delivered. A failed read of blocks sends nothing. A new reader of the table must leave out `held`.
+- Since 2.1.2027 (Ofer) the sender sees `receipt` on their own messages: sent, delivered (migration 473), read. A `held` one always says `sent`.
+  Whoever turned read receipts off neither shows nor sees `read` (`receiptOf`, `lib/member-chat/rules.ts`).
 - Contract `docs/native-contracts/member-chat.md`, pinned by `src/__tests__/memberChat.test.ts`.
 
 Recorded exposure change, **2026-12-31** (owner's ask 31.12: alerts in the app and by mail, a monitoring screen outside the app):
