@@ -5,6 +5,7 @@ import { isValidPaceOffset, MAX_PACE_OFFSET_SEC, MIN_PACE_OFFSET_SEC } from '@/l
 import {
   isAcademyManager, pairLookupError, requireAcademyManager, requireTraineeAccess,
 } from '@/lib/academy/pairing-server';
+import { followPack } from '@/lib/academy/pack-coach';
 import { keptOutOf, ONLINE_NOT_INJURED } from '@/lib/academy/injured-band';
 import { internalErrorBody } from '@/lib/api-error';
 import { errorCode } from '@/lib/errors/swallowed';
@@ -150,6 +151,9 @@ export async function PUT(request: Request) {
       console.error('Academy band assign error:', errorCode(writeErr));
       return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
     }
+
+    // The pack's coach comes with it (lib/academy/pack-coach).
+    if ('academy_band_id' in update) await followPack(supabase, caller, bandId, [{ id: athleteId, from: pair.academyBandId ?? null }]);
 
     return NextResponse.json({
       athleteId,

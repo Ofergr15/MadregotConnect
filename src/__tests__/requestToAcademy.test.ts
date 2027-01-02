@@ -17,7 +17,7 @@ const { academyPlaces, requestToAcademy } = await import('@/lib/academy/from-req
 const MAIL = 'dana@example.test';
 const caller = { athleteId: 'boss', email: 'boss@example.test', isSuperUser: true } as unknown as VerifiedCaller;
 const go = async (more: object = {}) => {
-  const r = await requestToAcademy({ id: 'r1', coachIds: ['c1'], bandId: 'b4', shownEmail: MAIL, ...more }, caller);
+  const r = await requestToAcademy({ id: 'r1', coachIds: ['c1'], bandId: 'b5', shownEmail: MAIL, ...more }, caller);
   return { status: r.status, ...(await r.json() as Record<string, unknown>) } as Record<string, unknown>;
 };
 const athlete = (row: object) => db.tables.athletes.push({ coach_id: COACH_ID, extra_roles: null, approved: null, status: 'invited', invite_token: null, is_academy: false, onboarding_status: null, group_id: null, academy_band_id: null, gender: null, phone: null, ...row });
@@ -34,7 +34,7 @@ beforeEach(() => {
     unique: { athletes: [['email']] },
   });
   db.tables.signup_requests.push({ id: 'r1', email: MAIL, status: 'pending', group_id: 'g2', athlete_id: null, full_name: 'Dana Levi', phone: '050-0000000', intake: null, invite_token: null });
-  db.tables.academy_bands.push({ id: 'b4', name: 'Level 4', band_number: 4, active: true, goal: 'from the form', pace_profile: { description: 'sub 3' } }, { id: 'b10', name: 'Morning', band_number: 10, active: true });
+  db.tables.academy_bands.push({ id: 'b5', name: 'Level 5', band_number: 5, active: true, goal: 'from the form', pace_profile: { description: 'sub 3' } }, { id: 'b10', name: 'Morning', band_number: 10, active: true });
   athlete({ id: 'c1', name: 'Coach', email: 'coach@example.test', role: 'academy_coach', approved: true, status: 'active' });
   accept.mockReset();
   accept.mockImplementation(async () => Response.json({ ok: true, coachName: 'Coach', paired: true, email: { ok: true } }));
@@ -42,15 +42,15 @@ beforeEach(() => {
 
 describe('a club request into the academy', () => {
   it('the packs to choose from say what each is for: the line staff wrote, else the form\'s, else nothing', async () => {
-    expect((await academyPlaces()).packs).toEqual([{ id: 'b4', n: 4, name: 'Level 4', purpose: 'sub 3' }, { id: 'b10', n: 10, name: 'Morning', purpose: null }]);
+    expect((await academyPlaces()).packs).toEqual([{ id: 'b5', n: 5, name: 'Level 5', purpose: 'sub 3' }, { id: 'b10', n: 10, name: 'Morning', purpose: null }]);
   });
-  it('asked for pack 2, goes to level 4: an academy account with no club pack, and the request is closed', async () => {
-    expect(await go()).toMatchObject({ status: 'approved', coachName: 'Coach', packName: 'Level 4', emailed: true });
-    expect(her()).toMatchObject({ is_academy: true, group_id: null, academy_band_id: 'b4', name: 'Dana Levi' });
+  it('asked for pack 2, goes to level 5: an academy account with no club pack, and the request is closed', async () => {
+    expect(await go()).toMatchObject({ status: 'approved', coachName: 'Coach', packName: 'Level 5', emailed: true });
+    expect(her()).toMatchObject({ is_academy: true, group_id: null, academy_band_id: 'b5', name: 'Dana Levi' });
     expect(db.tables.signup_requests[0]).toMatchObject({ status: 'approved', athlete_id: her()!.id });
     const card = db.tables.academy_candidates[0];
     expect(card).toMatchObject({ source: 'club', athlete_id: her()!.id });
-    expect(staffLevelOf(card.intake)).toBe(4);
+    expect(staffLevelOf(card.intake)).toBe(5);
     expect(accept.mock.calls[0][0]).toBe(card.id);
     expect(accept.mock.calls[0][2]).toMatchObject({ coachIds: ['c1'], confirmedEmail: MAIL });
   });
@@ -79,7 +79,7 @@ describe('a club request into the academy', () => {
     expect(her()).toMatchObject({ id: 'd1', role: 'runner', group_id: 'g1', is_academy: false, academy_band_id: null });
     accept.mockImplementation(async () => Response.json({ ok: true }));
     await go();
-    expect(her()).toMatchObject({ id: 'd1', role: 'academy_user', group_id: null, is_academy: true, academy_band_id: 'b4' });
+    expect(her()).toMatchObject({ id: 'd1', role: 'academy_user', group_id: null, is_academy: true, academy_band_id: 'b5' });
   });
   it('refuses, and writes nothing: no coach, a pack that is not there, a changed address, a member, somebody removed', async () => {
     expect(await go({ coachIds: [] })).toMatchObject({ status: 400, code: 'coach_required' });

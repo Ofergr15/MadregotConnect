@@ -4,6 +4,7 @@ import { hasRole } from '@/lib/auth/roles';
 import { bandMeaning, toBand } from '@/lib/academy/bands';
 import { isInjuredBand, onlineOf } from '@/lib/academy/injured-band';
 import { mayEditPack, mayOpenPack, mayRenameLevel, openPacksOn } from '@/lib/academy/open-packs';
+import { academyCoaches, packCoachId } from '@/lib/academy/pack-coach';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { isRosterTrainee } from '@/lib/academy/roster-trainee';
 import { surelyNotU21 } from '@/lib/academy/surely-adult';
@@ -125,6 +126,10 @@ export async function academyPart(db: Db, caller: VerifiedCaller, rows: BothRow[
   const bands = ((data ?? []) as unknown as BandRow[]).sort((a, b) => a.band_number - b.band_number);
   const byId = new Map(bands.map((b) => [b.id, b]));
   const ids = mine.map((p) => p.id);
+  // Who coaches what: for whoever runs the academy, who sets it (PUT /api/academy/packs/:id/coach).
+  const sets = manager && !caller.viewingAsBy && await openPacksOn(db, caller.athleteId);
+  const staff = sets ? await academyCoaches(db) : null;
+  const ownOf = (b: BandRow) => { const id = packCoachId(b); return staff?.some((c) => c.id === id) ? id : null; };
   const [testRows, groupRows, injured, opens, online] = await Promise.all([
     ids.length ? db.from('academy_tests').select('athlete_id, status').in('athlete_id', ids) : { data: [], error: null },
     db.from('groups').select('id, name').eq('coach_id', COACH_ID),
@@ -141,8 +146,9 @@ export async function academyPart(db: Db, caller: VerifiedCaller, rows: BothRow[
     scope: manager ? 'academy' as const : 'coach' as const,
     bands: bands.filter((b) => b.active !== false).map((b) => ({ ...small(b), meaning: bandMeaning(toBand(b)), ...goalOf(goals, 'level', b.id),
       ...(opens && mayEditPack(caller, b) ? { mayEdit: true } : {}),
-      // Apart from mayEdit, which installed builds read as "may close" too.
+      // Beside mayEdit since 2.1.2027: an installed build that knows only this one still renames a level.
       ...(opens && mayRenameLevel(caller, b) ? { mayRename: true } : {}),
+      ...(staff ? { coachId: ownOf(b) } : {}),
     })),
     members: mine.map((p) => {
       const b = p.academy_band_id ? byId.get(p.academy_band_id) : undefined;
@@ -154,11 +160,13 @@ export async function academyPart(db: Db, caller: VerifiedCaller, rows: BothRow[
         ...(p.academy_band_id && !open ? { inactiveBand: b ? small(b) : { id: p.academy_band_id, bandNumber: null, name: '' } } : {}),
         groupId: p.group_id, groupName: p.group_id ? groupName.get(p.group_id) ?? null : null,
         ...(online.has(p.id) ? { academyTrack: 'online' } : {}),
+        ...(staff ? { coachIds: coachesOf(coaches, p.id) } : {}),
         ...(tested ? { hasTest: tested.has(p.id) } : {}),
       };
     }),
+    ...(staff ? { coaches: staff } : {}),
     ...(injured ? { injured } : {}),
-    may: { move: !caller.viewingAsBy, goal: manager && !caller.viewingAsBy, ...(opens ? { open: true } : {}) },
+    may: { move: !caller.viewingAsBy, goal: manager && !caller.viewingAsBy, ...(opens ? { open: true } : {}), ...(staff ? { coach: true } : {}) },
   };
 }
 

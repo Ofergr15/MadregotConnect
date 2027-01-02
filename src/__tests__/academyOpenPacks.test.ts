@@ -129,18 +129,30 @@ describe('a pack that is open', () => {
     expect([(await call('PATCH', `/${B4}`, { name: 'x' })).status, (await call('DELETE', `/${B4}`)).status]).toEqual([404, 404]);
   });
 
-  it('one of the six levels gets a name and a line from whoever runs the academy, keeps its number, and never closes', async () => {
+  it('one of the six levels gets a name and a line from whoever runs the academy, keeps its number, and closes when it is empty', async () => {
     as('academy_manager');
     expect((await call('PATCH', `/${B5}`, { name: 'סאב 3:20', purpose: 'מרתון באביב' })).body.pack).toMatchObject({ bandNumber: 5, name: 'סאב 3:20', purpose: 'מרתון באביב' });
     const shown = (await page()).academy.bands.find((b: Row) => b.id === B5);
     expect(shown).toMatchObject({ name: 'סאב 3:20', meaning: 'מרתון באביב', mayRename: true });
-    expect(shown.mayEdit).toBeUndefined();
+    expect(shown.mayEdit).toBe(true);
     expect(bands().find((b) => b.id === B5)!.pace_profile).toMatchObject({ offsetSeconds: 15, thresholdPaceSec: 245 });
     for (const name of ['דבוקה 4', 'דבוקה 2', 'רמה 7']) expect((await call('PATCH', `/${B5}`, { name })).body.code).toBe('name_taken');
     expect((await call('PATCH', `/${B5}`, { name: 'דבוקה 5' })).status).toBe(200);
-    expect((await call('DELETE', `/${B5}`)).status).toBe(404);
     as('academy_coach');
-    expect((await page()).academy.bands.some((b: Row) => b.mayRename)).toBe(false);
+    expect((await page()).academy.bands.some((b: Row) => b.mayRename || b.mayEdit)).toBe(false);
+    expect((await call('DELETE', `/${B5}`)).status).toBe(404);
+    as('academy_manager');
+    for (const a of db.tables.athletes) if (a.academy_band_id === B5) a.academy_band_id = null;
+    expect((await call('DELETE', `/${B5}`)).body).toEqual({ closed: true });
+    expect((await page()).academy.bands.some((b: Row) => b.id === B5)).toBe(false);
+  });
+
+  it('the old level 4, a number of the club now: whoever runs the academy closes it once it is empty', async () => {
+    as('academy_manager');
+    expect((await page()).academy.bands.find((b: Row) => b.id === B4).mayEdit).toBe(true);
+    expect((await call('DELETE', `/${B4}`)).body).toMatchObject({ code: 'pack_not_empty' });
+    person(MINE).academy_band_id = null;
+    expect((await call('DELETE', `/${B4}`)).body).toEqual({ closed: true });
   });
 
   it('closes only when it is empty', async () => {

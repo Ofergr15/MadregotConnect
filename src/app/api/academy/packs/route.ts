@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { addToPack, isFailure, isId, openPack, PACK_NAME_MAX, PACK_PURPOSE_MAX, packAsks, packLine, packOut } from '@/lib/academy/open-packs';
 import { packGate, packNo, packSaid } from '@/lib/academy/open-packs-gate';
+import { isAcademyManager } from '@/lib/academy/pairing-server';
+import { hasRole } from '@/lib/auth/roles';
 import { errorCode } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +23,9 @@ export async function POST(request: Request) {
     const likeId = b?.likeId ?? null;
     const people = packAsks(b?.people);
     if (!(likeId === null || isId(likeId)) || !people) return packNo(400, 'bad_request', 'likeId is a level or null, people is a list of { athleteId, from }');
-    const made = await openPack(db, caller.athleteId!, { name, purpose, likeId, injured: b?.injured === true });
+    const made = await openPack(db, caller.athleteId!, { name, purpose, likeId, injured: b?.injured === true,
+      // A coach who opens a pack is its coach. Whoever runs the academy says who: PUT /api/academy/packs/:id/coach.
+      coachId: !isAcademyManager(caller) && hasRole(caller, 'academy_coach') ? caller.athleteId : null });
     if (isFailure(made)) return packSaid(made);
     const added = people.length ? await addToPack(db, caller, made.id, people).catch((err: unknown) => {
       console.error('[academy/packs] opened, people not added:', errorCode(err));

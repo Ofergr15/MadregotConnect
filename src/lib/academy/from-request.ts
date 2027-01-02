@@ -1,4 +1,4 @@
-import { bandMeaning, type BandPaceProfile } from './bands';
+import { bandMeaning, isClubNumber, type BandPaceProfile } from './bands';
 import { randomBytes } from 'crypto';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -16,6 +16,8 @@ import { placeholderNameFromEmail } from '@/lib/signup';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { acceptAction } from './admit-server';
 import { canTakeTrainees, type CoachCandidateRow } from './coaches';
+import { isInjuredBand } from './injured-band';
+import { packCoachId } from './pack-coach';
 import { GROUP_OF, withPlace } from './place';
 import { u21Among } from './u21';
 
@@ -40,8 +42,11 @@ const ACCOUNT = 'id, email, approved, status, role, invite_token, is_academy, on
 interface Card { id: string; athlete_id: string | null; accepted_at: string | null; archived_at: string | null; archived_reason: string | null; intake: Row | null }
 const CARD = 'id, athlete_id, accepted_at, archived_at, archived_reason, intake';
 
-/** What the person can be given: the academy's coaches and its packs, 4 to 9 and the ones staff opened. */
-export async function academyPlaces(): Promise<{ coaches: Array<{ id: string; name: string }>; packs: Array<{ id: string; n: number; name: string; purpose: string | null }> }> {
+/** `coachId`: the pack's own coach (pack-coach), only while they coach in the academy. */
+export interface AcademyPlace { id: string; n: number; name: string; purpose: string | null; coachId?: string; injured?: true }
+
+/** What the person can be given: the academy's coaches and its packs, 5 to 9 and the ones staff opened. */
+export async function academyPlaces(): Promise<{ coaches: Array<{ id: string; name: string }>; packs: AcademyPlace[] }> {
   const db = createServerClient();
   const [people, bands] = await Promise.all([
     fetchAllRows<CoachCandidateRow & { name: string | null }>((from, to) => db.from('athletes').select('id, name, role, extra_roles, status, approved').eq('coach_id', COACH_ID)
@@ -49,22 +54,30 @@ export async function academyPlaces(): Promise<{ coaches: Array<{ id: string; na
     db.from('academy_bands').select('id, name, band_number, active, goal, pace_profile').order('band_number'),
   ]);
   if (bands.error) throw bands.error;
+  const coaches = people.filter(canTakeTrainees).map((c) => ({ id: c.id, name: c.name ?? '' }));
+  const own = (b: Band) => { const id = packCoachId(b); return id && coaches.some((c) => c.id === id) ? { coachId: id } : {}; };
   return {
-    coaches: people.filter(canTakeTrainees).map((c) => ({ id: c.id, name: c.name ?? '' })),
-    packs: ((bands.data ?? []) as Band[]).filter((b) => b.active !== false && b.band_number != null).map((b) => ({ id: b.id, n: b.band_number!, name: b.name ?? '', purpose: bandMeaning({ goal: b.goal, paceProfile: b.pace_profile as BandPaceProfile | null }) })),
+    coaches,
+    packs: ((bands.data ?? []) as Band[]).filter((b) => b.active !== false && b.band_number != null && !isClubNumber(b.band_number)).map((b) => ({ id: b.id, n: b.band_number!, name: b.name ?? '', purpose: bandMeaning({ goal: b.goal, paceProfile: b.pace_profile as BandPaceProfile | null }), ...own(b), ...(isInjuredBand(b) ? { injured: true as const } : {}) })),
   };
 }
 
-export async function requestToAcademy(body: { id?: unknown; coachIds?: unknown; bandId?: unknown; shownEmail?: unknown }, caller: VerifiedCaller): Promise<Response> {
+export async function requestToAcademy(body: { id?: unknown; coachIds?: unknown; bandId?: unknown; track?: unknown; shownEmail?: unknown }, caller: VerifiedCaller): Promise<Response> {
   const id = typeof body?.id === 'string' ? body.id : '';
-  const coachIds = Array.isArray(body?.coachIds) ? [...new Set(body.coachIds.filter((c): c is string => typeof c === 'string' && !!c))] : [];
+  let coachIds = Array.isArray(body?.coachIds) ? [...new Set(body.coachIds.filter((c): c is string => typeof c === 'string' && !!c))] : [];
   const bandId = typeof body?.bandId === 'string' && body.bandId ? body.bandId : null;
   if (!id) return no(400, 'bad_request', 'חסרה בקשה.');
-  if (!coachIds.length) return no(400, 'coach_required', 'צריך לבחור מאמן לפני ההכנסה לאקדמיה.');
 
   const places = await academyPlaces();
-  if (coachIds.some((c) => !places.coaches.some((p) => p.id === c))) return no(400, 'coach_invalid', 'המאמן שנבחר לא נמצא באקדמיה.');
   const pack = bandId ? places.packs.find((p) => p.id === bandId) : null;
+  // The track is asked first: ONLINE has a coach of their own, TEAMS the pack's.
+  const track = body?.track === 'teams' || body?.track === 'online' ? body.track : undefined;
+  if (body?.track != null && !track) return no(400, 'bad_request', 'המסלול הוא TEAMS או ONLINE.');
+  if (track === 'online' && pack?.injured) return no(409, 'online_not_injured', 'מי שבמסלול ONLINE לא נכנס לדבוקת הפצועים.');
+  // Nobody chosen: the pack's own coach.
+  if (!coachIds.length && track !== 'online' && pack?.coachId) coachIds = [pack.coachId];
+  if (!coachIds.length) return no(400, 'coach_required', 'צריך לבחור מאמן לפני ההכנסה לאקדמיה.');
+  if (coachIds.some((c) => !places.coaches.some((p) => p.id === c))) return no(400, 'coach_invalid', 'המאמן שנבחר לא נמצא באקדמיה.');
   if (bandId && !pack) return no(400, 'pack_invalid', 'הדבוקה שנבחרה לא נמצאה.');
 
   const db = createServerClient();
@@ -134,7 +147,7 @@ export async function requestToAcademy(body: { id?: unknown; coachIds?: unknown;
     if (!account) await copySignupGender(db, id, athleteId);
 
     const cardId = await openCard(db, { req, athleteId, pack: pack ?? null, by: caller.athleteId ?? null, now, undo });
-    const accepted = await acceptAction(cardId, caller, { coachIds, confirmedEmail: isSyntheticAuthEmail(req.email) ? undefined : req.email });
+    const accepted = await acceptAction(cardId, caller, { coachIds, ...(track ? { track } : {}), confirmedEmail: isSyntheticAuthEmail(req.email) ? undefined : req.email });
     if (!accepted.ok) { await putBack(); return accepted; }
     const said = await accepted.json() as { coachName?: string; paired?: boolean; email?: { ok?: boolean } | null };
     return NextResponse.json({

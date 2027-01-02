@@ -1,8 +1,9 @@
 import { EXISTING_SOURCE } from '@/lib/academy/funnel';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { mayCoach } from '@/lib/academy/pairing-server';
+import { followPack } from '@/lib/academy/pack-coach';
 import { keptOutOf, ONLINE_NOT_INJURED } from '@/lib/academy/injured-band';
 import { apiError } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
@@ -102,7 +103,7 @@ function notRead(...errors: unknown[]): Response | null {
 }
 
 /** The level, only while it is still the one that was shown: the check and the write are one statement. */
-async function moveLevel(db: ReturnType<typeof createServerClient>, athleteId: string, from: string | null, to: string | null): Promise<NextResponse> {
+async function moveLevel(db: ReturnType<typeof createServerClient>, caller: VerifiedCaller, athleteId: string, from: string | null, to: string | null): Promise<NextResponse> {
   const failed = (step: string, error: unknown) => {
     console.error(`[academy/trainee-setup] level ${step} failed:`, errorCode(error));
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
@@ -110,7 +111,10 @@ async function moveLevel(db: ReturnType<typeof createServerClient>, athleteId: s
   const write = db.from('athletes').update({ academy_band_id: to }).eq('id', athleteId).eq('coach_id', COACH_ID).eq('is_academy', true);
   const { data, error } = await (from === null ? write.is('academy_band_id', null) : write.eq('academy_band_id', from)).select('id');
   if (error) return failed('save', error);
-  if (data?.length) return NextResponse.json({ ok: true, bandId: to });
+  if (data?.length) {
+    const coach = from === to ? undefined : (await followPack(db, caller, to, [{ id: athleteId, from }])).get(athleteId);
+    return NextResponse.json({ ok: true, bandId: to, ...(coach ? { coach } : {}) });
+  }
   const now = await db.from('athletes').select('is_academy, academy_band_id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
   if (now.error) return failed('re-read', now.error);
   const row = now.data as { is_academy: boolean | null; academy_band_id: string | null } | null;
@@ -252,7 +256,7 @@ export async function PUT(request: Request) {
     if (res) return res;
   }
   if (!Object.keys(patch).length) return NextResponse.json({ ok: true });
-  if (shown) return moveLevel(db, athleteId, shown.level as string | null, b!.bandId as string | null);
+  if (shown) return moveLevel(db, g.caller, athleteId, shown.level as string | null, b!.bandId as string | null);
   const { error } = await db.from('athletes').update(patch).eq('id', athleteId).eq('coach_id', COACH_ID);
   if (error) {
     console.error('[academy/trainee-setup] save failed:', errorCode(error));

@@ -1261,6 +1261,12 @@ Contract `docs/native-contracts/shelters.md`, pinned by `src/__tests__/shelterNe
 Recorded change, **2027-01-02** (Ofer): the academy's pack of the injured takes **nobody of ONLINE**; they move to TEAMS first. `keptOutOf` (`lib/academy/injured-band.ts`) is the one rule, and
 every route that moves a trainee to a level asks it (a new account that is opened with a pack has no track yet, so it is not asked there). The pack is known by a mark in `pace_profile.kind`, which a new name does not take away. Pinned by `academyOpenPacks.test.ts`.
 
+Recorded change, **2027-01-02** (Ofer; no switch of its own, no migration): **an academy pack has a coach, and the coach follows from the pack.** Kept in `academy_bands.pace_profile.coachId`
+(`lib/academy/pack-coach.ts`), set by whoever runs the academy (`PUT /api/academy/packs/[id]/coach`, behind `academy_open_packs`). Who coaches a **person** is still the pairing alone. Accepting (`bandId` in `accept`),
+and every manager's move to a pack (`followPack`), bring the pack's coach; a coach chosen for one person stays. A new route that puts somebody in a pack calls `followPack`. Only in TEAMS: staff choose the track first (`track` in `accept`), and a trainee of ONLINE has a coach of their own, never the pack's. Pinned by `packCoach.test.ts`.
+
+Recorded change, **2027-01-02** (Ofer): **packs 1 to 4 are the club's and the academy starts at 5** (`isClubNumber`, `lib/academy/bands.ts`). The academy's old level 4 is offered nowhere; "דבוקה 4 …" in an old form is still read.
+
 Recorded staff read, **2027-01-02**: `GET /api/admin/entry-queue` (gate unchanged) gives `phoneKind`: `iphone | android | unknown`, beside a partial connection of somebody who was let in. Only the kind: no
 device name, version or address. Contract `docs/native-contracts/garmin-standing.md`, pinned by `src/__tests__/phoneKind.test.ts`.
 

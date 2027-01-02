@@ -19,6 +19,7 @@ import { canTakeTrainees } from './coaches';
 import { LEFT_REASON, applyAcademyMembership, coachesBeforeLeaving, leaveThread, reasonOnly } from './membership-server';
 import { isInjuredBand, keptOutOf, ONLINE_NOT_INJURED } from './injured-band';
 import { pairLookupError, setPairCoaches, writeCoachPair } from './pairing-server';
+import { followPack } from './pack-coach';
 import { traineeCoachMessage } from './coach-change-notify';
 import { coachIdsByTrainee, coachIdsForWrite, coachesOf, hasTraineeCoachesTable, joinHebrewList, traineeIdsOfCoach } from './trainee-coaches';
 import { bandSetMessage, notifyBandSet, notifyRemoved, removedMessage } from './loop-notify';
@@ -313,6 +314,7 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller, opts: { 
     }
   }
 
+  const levelled: Array<{ id: string; from: string | null }> = [];
   // The manager's name, for "X added you" — read once, only when someone is told.
   const by = req.notify && (req.action === 'add' || req.action === 'restore') ? await managerName(supabase, caller) : null;
 
@@ -382,7 +384,7 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller, opts: { 
       if ((row.academy_band_id || null) === req.bandId) { results.push({ athleteId: id, ok: true, unchanged: true }); continue; }
       if (keptOut.has(id)) { results.push({ athleteId: id, ok: false, error: ONLINE_NOT_INJURED }); continue; }
       const { error } = await supabase.from('athletes').update({ academy_band_id: req.bandId }).eq('id', id).eq('coach_id', COACH_ID);
-      if (!error && req.bandId) bandTrainees.push(id);
+      if (!error && req.bandId) { bandTrainees.push(id); levelled.push({ id, from: row.academy_band_id || null }); }
       results.push({ athleteId: id, ok: !error, ...(error ? { error: 'write_failed' } : {}) });
       continue;
     }
@@ -476,6 +478,9 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller, opts: { 
       ? { athleteId: id, ok: true, coachId: pairWith?.id ?? null, coachIds: startWith.map((c) => c.id) }
       : { athleteId: id, ok: false, error: 'pairing_failed' });
   }
+
+  // The pack's coach comes with it (pack-coach).
+  if (levelled.length) await followPack(supabase, caller, req.bandId, levelled);
 
   // Item 142: the trainees' messages, when they wait for an approval together. Null = each goes at once.
   const toldNow = removedTrainees.length + bandTrainees.length + (req.notify ? toTrainees.length : 0);

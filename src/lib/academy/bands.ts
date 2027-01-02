@@ -67,7 +67,13 @@ export function bandMeaning(band: { goal?: string | null; paceProfile?: BandPace
   return band?.goal?.trim() || null;
 }
 
-/** The six goal levels of the registration form are 4-9; from 10 on, a pack that the staff opened (lib/academy/open-packs.ts). */
+/**
+ * Packs 1 to 4 are the club's (the owner, 2.1.2027), so the academy starts at 5. Its old level 4 is offered nowhere, and whoever runs the academy
+ * closes its row once it is empty. What people answered in the form before that is still read.
+ */
+export const isClubNumber = (bandNumber: number | null | undefined): boolean => typeof bandNumber === 'number' && bandNumber <= 4;
+
+/** The goal levels of the registration form are 5-9 (4 until 2.1.2027); from 10 on, a pack that the staff opened (lib/academy/open-packs.ts). */
 export const isOpenedPack = (bandNumber: number | null | undefined): boolean => typeof bandNumber === 'number' && bandNumber > 9;
 
 /** A goal band as the API returns it. */
